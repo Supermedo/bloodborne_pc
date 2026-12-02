@@ -56,9 +56,24 @@ static uintptr_t pointer(uintptr_t at) {
     uintptr_t p=0;return read_at(at,&p,sizeof(p)) ? p : 0;
 }
 int runtime_map_menu_open(void) {
-    uintptr_t menu=pointer(menu_slot);int value=0;
+    uintptr_t menu=pointer(menu_slot);uint32_t value=0;
     if(!menu || !read_at(menu+0x54,&value,sizeof(value)))return 0;
-    return value==2; /* Stable shown state, verified against the actual quick menu. */
+    /* The game's own IsShowMenu tests this field for nonzero (2 is the stable
+     * shown state of the quick menu); transitions are menus as well. */
+    if(value)return 1;
+    /* The Doll's level-up screen ("Channel Echoes") is not the quick menu:
+     * manager+0x54 stays 0 while its list is live at main+0x80. +0x98 is 1
+     * while the list is interactive and 2 while hidden behind a nested
+     * dialog; in gameplay it reads 0 and the list pointer is stale, so the
+     * shape is checked as well. Without this the map shortcut opened over
+     * that screen instead of letting the D-pad move the stat cursor. */
+    uintptr_t main=pointer(menu_main_slot);
+    uintptr_t list=pointer(main?main+0x80:0);
+    uint32_t status=0;int32_t shape[3]={0};
+    if(!list || !read_at(list+0x98,&status,sizeof(status)) ||
+       !read_at(list+0xae0,shape,sizeof(shape)))return 0;
+    if(status!=1 && status!=2)return 0;
+    return shape[0]>0 && shape[0]<=64 && shape[2]==-1;
 }
 uint32_t runtime_map_confirm_button(void) {
     /* The game uses its region predicate, not the platform enter-button setting.
