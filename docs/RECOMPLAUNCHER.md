@@ -63,8 +63,15 @@ Update and Other versions install buttons only say that RecompLauncher installs 
 
 The manifest exposes resolution, upscaler and quality, frame rate, full screen, V-Sync,
 motion blur, depth of field, chromatic aberration and intro skipping. Values use the
-native `bbport.ini` and `%APPDATA%/bbport-launcher/settings.json` formats. Unlocked frame
+native `bbport.ini` and launcher `settings.json` formats. Unlocked frame
 rate retains the native automatic cap; it is not an unlimited-frame-rate override.
+
+When RecompLauncher sets `RECOMPLAUNCHER_DATA` (it always does, also with Skip Easy Setup),
+the launcher keeps its `settings.json`, and the copies of the save backups it keeps beside
+it, in that folder (`recompdata` in the game folder) instead of `%APPDATA%/bbport-launcher`.
+Without it nothing changes. Players who used RecompLauncher before this change move their
+`settings.json` from `%APPDATA%/bbport-launcher` by hand if they want to keep it; the old
+folder is left as it is.
 
 The selected source path is passed for this session without replacing the game folder
 saved in the native launcher. Native controller detection, button prompts, custom user/cache
@@ -88,14 +95,7 @@ Only the Windows package carries `recomplauncher.json`. The Linux AppImage (a pr
 today) does not: its launcher has no `--prepare-content` or `--recomplauncher-play`. Running
 the Windows package through Proton on Linux or the Steam Deck is untested.
 
-## Development checks
+## Packaging
 
-```text
-python -m unittest discover -s tests -p test_recomplauncher.py
-```
-
-These tests cover preparation transactions and rollback, the already-prepared check,
-setup and play without the game folder, source/preference preservation, title/hash validation,
-direct launch, path handling and the runner's preparation-only boundary. They require no
-game files or graphics device. Windows packaging copies the manifest and this guide into
+Windows packaging copies the manifest and this guide into
 the release; PyInstaller includes the integration module.
