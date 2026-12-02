@@ -5,7 +5,8 @@
 Every setting of the port in one window: the game folder and saves, bbport.ini (upscaler,
 preset, output, effects), start-up options passed to run.py as environment variables
 (frame rate, presentation, HDR, ...), mods, third-party patches and the FSR 4 assets.
-Launcher options live in %APPDATA%/bbport-launcher/settings.json.
+Launcher options live in %APPDATA%/bbport-launcher/settings.json (RECOMPLAUNCHER_DATA/settings.json when
+RecompLauncher starts it).
 
 Frozen with PyInstaller (packaging/windows/package.sh) the same Bloodborne.exe also runs the
 game without the window (`--play`), run.py (`--run`) and the preparation scripts (`--script`),
@@ -36,7 +37,9 @@ import fetch_fsr4vk
 DATA_DIR = Path(os.environ.get('BB_DATA_DIR', PORT_DIR))
 # Co-op test build: its own settings, and no updates (a public release would replace it).
 COOP_TEST = False
-CONFIG_DIR = Path(os.environ.get('APPDATA', Path.home())) / ('bbport-launcher-coop' if COOP_TEST else 'bbport-launcher')
+# Started by RecompLauncher: its data folder for the game (RECOMPLAUNCHER_DATA), moved and backed up with the game.
+CONFIG_DIR = (Path(os.environ['RECOMPLAUNCHER_DATA']) if os.environ.get('RECOMPLAUNCHER_DATA') else
+              Path(os.environ.get('APPDATA', Path.home())) / ('bbport-launcher-coop' if COOP_TEST else 'bbport-launcher'))
 CONFIG_FILE = CONFIG_DIR / 'settings.json'
 PATCH_VERSION = '01.09'
 MAX_LOG_LINES = 6000
