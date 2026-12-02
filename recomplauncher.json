@@ -33,7 +33,7 @@
     },
     {
       "id": "launcher", "format": "json",
-      "file": [{ "path": "{config}/bbport-launcher/settings.json" }]
+      "file": [{ "path": "{data}/settings.json" }]
     }
   ],
   "folders": {
