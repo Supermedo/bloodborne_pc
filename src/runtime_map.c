@@ -12,12 +12,12 @@
 #endif
 static uintptr_t world_slot;
 static uintptr_t menu_slot;
-static uintptr_t menu_main_slot,image_base;
+static uintptr_t menu_main_slot,image_base,image_end;
 
 void runtime_map_bind(void *image, uint64_t size) {
     world_slot=0;
     menu_slot=0;
-    menu_main_slot=0;image_base=0;
+    menu_main_slot=0;image_base=0;image_end=0;
     const char *enabled=getenv("BB_ATLAS_ENABLED");
     if(!enabled || strcmp(enabled,"1"))return;
     /* Anchors from the installed CUSA00207 1.09 executable. Full anchors rather
@@ -38,7 +38,7 @@ void runtime_map_bind(void *image, uint64_t size) {
     static const unsigned char focus_guard[]={0x8b,0x8b,0xe8,0x0a,0,0,0x85,0xc9,0x79,0x06,0x8b,0x8b,0xe4,0x0a,0,0};
     if(size>0x5562880 && !memcmp((unsigned char*)image+0x176b89b,menu_guard,sizeof(menu_guard)) &&
        !memcmp((unsigned char*)image+0x1bdf835,focus_guard,sizeof(focus_guard))) {
-        image_base=(uintptr_t)image;menu_slot=image_base+0x5562878;menu_main_slot=image_base+0x5562870;
+        image_base=(uintptr_t)image;image_end=image_base+size;menu_slot=image_base+0x5562878;menu_main_slot=image_base+0x5562870;
     }
     puts("Map: read-only local position reader ready");
 }
@@ -62,18 +62,18 @@ int runtime_map_menu_open(void) {
      * shown state of the quick menu); transitions are menus as well. */
     if(value)return 1;
     /* The Doll's level-up screen ("Channel Echoes") is not the quick menu:
-     * manager+0x54 stays 0 while its list is live at main+0x80. +0x98 is 1
-     * while the list is interactive and 2 while hidden behind a nested
-     * dialog; in gameplay it reads 0 and the list pointer is stale, so the
-     * shape is checked as well. Without this the map shortcut opened over
-     * that screen instead of letting the D-pad move the stat cursor. */
+     * manager+0x54 stays 0 while its list is live at main+0x80. A live list
+     * keeps a vtable inside the mapped image; a destroyed one is overwritten
+     * with a heap pointer while +0x98 and the shape keep stale values, which
+     * is what remains after the quick menu closes. +0x98 is 1 while the list
+     * is interactive and 2 while hidden behind a nested dialog. */
     uintptr_t main=pointer(menu_main_slot);
     uintptr_t list=pointer(main?main+0x80:0);
-    uint32_t status=0;int32_t shape[3]={0};
-    if(!list || !read_at(list+0x98,&status,sizeof(status)) ||
-       !read_at(list+0xae0,shape,sizeof(shape)))return 0;
+    uint64_t vtable=0;uint32_t status=0;
+    if(!list || !read_at(list,&vtable,sizeof(vtable)) ||
+       !read_at(list+0x98,&status,sizeof(status)))return 0;
     if(status!=1 && status!=2)return 0;
-    return shape[0]>0 && shape[0]<=64 && shape[2]==-1;
+    return vtable>=image_base && vtable<image_end;
 }
 uint32_t runtime_map_confirm_button(void) {
     /* The game uses its region predicate, not the platform enter-button setting.
