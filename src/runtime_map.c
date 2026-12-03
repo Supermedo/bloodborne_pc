@@ -58,9 +58,10 @@ static uintptr_t pointer(uintptr_t at) {
 int runtime_map_menu_open(void) {
     uintptr_t menu=pointer(menu_slot);uint32_t value=0;
     if(!menu || !read_at(menu+0x54,&value,sizeof(value)))return 0;
-    /* The game's own IsShowMenu tests this field for nonzero (2 is the stable
-     * shown state of the quick menu); transitions are menus as well. */
-    if(value)return 1;
+    /* 2 is the stable shown state of the quick menu; 1 is the close
+     * transition, and treating it as a menu kept the shortcut blocked for
+     * about a second after closing. */
+    if(value==2)return 1;
     /* The Doll's level-up screen ("Channel Echoes") is not the quick menu:
      * manager+0x54 stays 0 while its list is live at main+0x80. A live list
      * keeps a vtable inside the mapped image; a destroyed one is overwritten
@@ -73,12 +74,12 @@ int runtime_map_menu_open(void) {
     if(!list || !read_at(list,&vtable,sizeof(vtable)) ||
        !read_at(list+0x98,&status,sizeof(status)))return 0;
     if(status!=1 && status!=2)return 0;
-    /* Any live list is a menu: the level-up screen, the Doll's dialog and the
-     * Messengers' buy/sell screen all keep a vtable inside the image and read
-     * 1 here. The quick menu's own list (the one class excluded) stays live
-     * for about a second after it closes, and +0x54 already covers it. */
-    if(vtable<=image_base || vtable>=image_end)return 0;
-    return vtable!=image_base+0x539c680;
+    /* Standalone menus that are not the quick menu, by list class: level-up,
+     * Messengers shop and storage. The quick menu's own list and the container
+     * it leaves behind while closing are not here; +0x54 already covers the
+     * quick menu and its submenus. */
+    return vtable==image_base+0x539acd0 || vtable==image_base+0x539bcf0 ||
+           vtable==image_base+0x539bd80;
 }
 uint32_t runtime_map_confirm_button(void) {
     /* The game uses its region predicate, not the platform enter-button setting.
