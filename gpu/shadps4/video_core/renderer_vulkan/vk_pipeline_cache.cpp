@@ -4,11 +4,13 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <fstream>
 #include <mutex>
+#include <new>
 #include <ranges>
 #include <string>
 #include <unordered_set>
@@ -545,32 +547,45 @@ void PipelineCache::CreateDriverCache() {
 void PipelineCache::SaveDriverCache() {
     std::scoped_lock lock{driver_cache_mutex};
     const u32 changes = driver_cache_changes.exchange(0);
-    auto [result, data] = instance.GetDevice().getPipelineCacheData(*pipeline_cache);
-    if (result != vk::Result::eSuccess || data.empty()) {
-        LOG_WARNING(Render_Vulkan, "Could not read the driver pipeline cache: {}",
-                    vk::to_string(result));
-        driver_cache_changes += changes;
-        return;
-    }
-    // Written beside and then renamed: a game ended while writing keeps the previous file.
-    auto temp = driver_cache_file;
-    temp += ".new";
-    {
-        std::ofstream file{temp, std::ios::binary | std::ios::trunc};
-        file.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
-        if (!file) {
-            LOG_WARNING(Render_Vulkan, "Could not write {}", temp.string());
+    // bbport: the copy of the cache data is a new allocation, and memory can be used up while the
+    // game runs (a GTX 1650 report: video memory full, 20 GB commit limit). Its std::bad_alloc
+    // ended the game from this saver thread; the save now waits for the next turn instead.
+    try {
+        auto [result, data] = instance.GetDevice().getPipelineCacheData(*pipeline_cache);
+        if (result != vk::Result::eSuccess || data.empty()) {
+            LOG_WARNING(Render_Vulkan, "Could not read the driver pipeline cache: {}",
+                        vk::to_string(result));
+            driver_cache_changes += changes;
             return;
         }
+        // Written beside and then renamed: a game ended while writing keeps the previous file.
+        auto temp = driver_cache_file;
+        temp += ".new";
+        {
+            std::ofstream file{temp, std::ios::binary | std::ios::trunc};
+            file.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+            if (!file) {
+                LOG_WARNING(Render_Vulkan, "Could not write {}", temp.string());
+                return;
+            }
+        }
+        std::error_code error;
+        std::filesystem::rename(temp, driver_cache_file, error);
+        if (error) {
+            LOG_WARNING(Render_Vulkan, "Could not save the driver pipeline cache: {}",
+                        error.message());
+            std::filesystem::remove(temp, error);
+            return;
+        }
+        LOG_INFO(Render_Vulkan, "Driver pipeline cache saved ({} KiB)", data.size() >> 10);
+    } catch (const std::bad_alloc&) {
+        driver_cache_changes += changes;
+        static std::atomic<bool> said{false};
+        if (!said.exchange(true)) {
+            std::printf("Driver pipeline cache: not saved, out of memory (tried again later)\n");
+            std::fflush(stdout);
+        }
     }
-    std::error_code error;
-    std::filesystem::rename(temp, driver_cache_file, error);
-    if (error) {
-        LOG_WARNING(Render_Vulkan, "Could not save the driver pipeline cache: {}", error.message());
-        std::filesystem::remove(temp, error);
-        return;
-    }
-    LOG_INFO(Render_Vulkan, "Driver pipeline cache saved ({} KiB)", data.size() >> 10);
 }
 
 // bbport: shader/pipeline compile time on the GPU thread, reported by BB_FRAME_STATS.

@@ -354,8 +354,14 @@ def ssbo_device_loss(text):
 
 
 def hints_in_log(text):
-    """The topics whose messages the log has, in the order of LOG_HINTS."""
+    """The topics whose messages the log has, in the order of LOG_HINTS. The texture cache's "memory pressure" lines
+    only say it evicted textures to stay inside its budget, which it does on every card: in a game that ended with a
+    device loss, the lost device is the cause shown first (a TDR on an 8 GB card with 3.7-5 GB in use was shown as
+    full video memory). Only the driver's own ErrorOutOfDeviceMemory keeps video memory first."""
     topics = [topic for pattern, topic in LOG_HINTS if re.search(pattern, text or '')]
+    if 'vram' in topics and 'driver' in topics and 'ErrorOutOfDeviceMemory' not in (text or ''):
+        topics.remove('vram')
+        topics.insert(topics.index('driver') + 1, 'vram')
     if 'driver' in topics and ssbo_device_loss(text):
         topics.insert(topics.index('driver'), 'omv_rx6000')
     return topics

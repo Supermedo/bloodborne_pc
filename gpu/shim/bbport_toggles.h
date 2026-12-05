@@ -74,6 +74,9 @@ enum : std::uint64_t {
     // Game memory backing the GPU has not used for a while is released when VRAM runs short
     // (BufferCache::RunArenaCollector); set: it is kept for good, as before.
     ArenaRelease = 1ull << 60,
+    // Indirect dispatches read their group counts through the check that skips nonsense counts
+    // (vk_indirect_guard.h); set: they read them from the game's memory unchecked, as before.
+    IndirectDispatchCheck = 1ull << 61,
     // Bits 20-29 are used as raw debug toggles by the camera/object motion and the upscaler.
 };
 inline bool Disabled(std::uint64_t bit) {

@@ -72,6 +72,15 @@ class LogHintTests(unittest.TestCase):
         log = 'Object motion: storage path SSBO\nErrorOutOfDeviceMemory\nErrorDeviceLost'
         self.assertEqual(help_.hints_in_log(log), ['vram', 'omv_rx6000', 'driver'])
 
+    def test_texture_cache_pressure_does_not_hide_a_device_loss(self):
+        # A TDR report (8 GB card, 3.7-5 GB in use): the texture cache evicting inside its budget was shown as the cause.
+        log = ('Texture cache: memory pressure, 5100 of 6800 MiB (critical 7600)\n'
+               'GPU: device lost (waiting for the GPU)\nFailed to wait for the GPU: ErrorDeviceLost\n')
+        self.assertEqual(help_.hints_in_log(log), ['driver', 'vram'])
+        self.assertEqual(help_.hints_in_log('Texture cache: memory pressure, 7000 of 8000 MiB'), ['vram'])
+        log = 'Texture cache: memory pressure, 7000 of 8000 MiB\nErrorOutOfDeviceMemory\nErrorDeviceLost'
+        self.assertEqual(help_.hints_in_log(log), ['vram', 'driver'])
+
 
 class MemoryTests(unittest.TestCase):
     """The check before PLAY: the game reserves its memory in one block at the start."""

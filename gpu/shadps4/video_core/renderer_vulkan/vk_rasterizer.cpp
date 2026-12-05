@@ -79,6 +79,7 @@ Rasterizer::Rasterizer(const Instance& instance_, Scheduler& scheduler_, Runtime
     memory->SetRasterizer(this);
 
     GpuProfiler::Init(instance, scheduler);
+    indirect_guard = std::make_unique<IndirectGuard::Checker>(instance);
     if (DrawPipeWanted()) {
         constant_ring = std::make_unique<ConstantRing>(instance, scheduler);
         draw_pipe = std::make_unique<DrawPipe>(&RunDrawPacket, this);
@@ -1428,13 +1429,31 @@ void Rasterizer::DispatchIndirectRecord(const ComputePipeline* pipeline, VAddr a
     }
 
     scheduler.EndRendering();
+
+    // bbport: the group counts go through the check first (vk_indirect_guard.h): counts the game's
+    // shaders left as nonsense (billions of groups) hung the GPU until Windows reset it. Recorded
+    // before the dispatch's own bindings, which the check's pipeline layout would disturb.
+    const u64 hash = pipeline->GetStage(Shader::SwStage::Compute).pgm_hash;
+    vk::Buffer args = buffer->Handle();
+    u64 args_offset = base;
+    if (indirect_guard->Enabled() && size >= 3 * sizeof(u32) && (base & 3) == 0 &&
+        !BbToggle::Disabled(BbToggle::IndirectDispatchCheck)) {
+        indirect_guard->Poll();
+        std::array<vk::DescriptorBufferInfo, 3> check_buffers;
+        IndirectGuard::Push check_push;
+        const auto checked = indirect_guard->Prepare(args, base, hash, address + offset,
+                                                     check_buffers, check_push);
+        scheduler.Record([&objects = indirect_guard->GetObjects(), check_buffers,
+                          check_push](vk::CommandBuffer cmdbuf) {
+            IndirectGuard::Record(cmdbuf, objects, check_buffers, check_push);
+        });
+        args = checked.buffer;
+        args_offset = checked.offset;
+    }
     pipeline->BindResources(set_writes, push_data);
 
     const vk::Pipeline handle = pipeline->Handle();
-    const vk::Buffer args = buffer->Handle();
-    const u64 args_offset = base;
-    const u32 checkpoint = Checkpoints::Note("dispatch indirect cs",
-                                       pipeline->GetStage(Shader::SwStage::Compute).pgm_hash);
+    const u32 checkpoint = Checkpoints::Note("dispatch indirect cs", hash);
     scheduler.Record([=](vk::CommandBuffer cmdbuf) {
         cmdbuf.bindPipeline(vk::PipelineBindPoint::eCompute, handle);
         Checkpoints::Start(cmdbuf, checkpoint);

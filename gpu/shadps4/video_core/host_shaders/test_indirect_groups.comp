@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// bbport test (tests/test_indirect_guard.cpp): counts the groups an indirect dispatch ran.
+#version 450
+
+layout(local_size_x = 1) in;
+
+layout(std430, binding = 0) buffer Counter { uint groups; };
+
+void main() {
+    atomicAdd(groups, 1u);
+}

@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// bbport: the check before an indirect dispatch (vk_indirect_guard.cpp). The game's shaders write
+// the group counts of the next dispatch into its memory, and sometimes they hold nonsense: 1.2 and
+// 3.8 billion groups seen, which keep the GPU busy until Windows resets it (device lost, exit code
+// 23). This copies the counts into a slot of our own that the dispatch then reads: counts within
+// the limits as they are, all others as zero groups (that dispatch is skipped), and those go to
+// the report list the log shows.
+#version 450
+
+layout(local_size_x = 1) in;
+
+layout(std430, binding = 0) readonly buffer Source { uint src[]; };
+layout(std430, binding = 1) writeonly buffer Slots { uint slots[]; };
+// count: reports written so far (the list is a ring); an entry is the ticket of the dispatch,
+// which is never 0 (the log takes 0 as not written yet), and its counts.
+layout(std430, binding = 2) coherent buffer Reports {
+    uint count;
+    uint pad0;
+    uint pad1;
+    uint pad2;
+    uvec4 entries[];
+} reports;
+
+layout(push_constant) uniform Push {
+    uvec4 limits;   // groups per dimension (the device's maximum), w: groups in all
+    uint source;    // dword of the counts in the source binding
+    uint slot;      // dword of the slot in the slot buffer
+    uint ticket;
+    uint capacity;  // entries in the report ring
+} push;
+
+void main() {
+    const uvec3 groups = uvec3(src[push.source], src[push.source + 1], src[push.source + 2]);
+    bool fits = all(lessThanEqual(groups, push.limits.xyz));
+    // The product, without overflow: each step divides the total that is left.
+    if (fits && groups.x != 0 && groups.y != 0 && groups.z != 0) {
+        fits = groups.y <= push.limits.w / groups.x &&
+               groups.z <= push.limits.w / (groups.x * groups.y);
+    }
+    const uvec3 run = fits ? groups : uvec3(0);
+    slots[push.slot] = run.x;
+    slots[push.slot + 1] = run.y;
+    slots[push.slot + 2] = run.z;
+    if (!fits) {
+        const uint index = atomicAdd(reports.count, 1u) % push.capacity;
+        reports.entries[index].yzw = groups;
+        memoryBarrierBuffer();
+        reports.entries[index].x = push.ticket;
+    }
+}
