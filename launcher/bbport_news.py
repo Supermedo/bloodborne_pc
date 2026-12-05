@@ -456,6 +456,24 @@ NOTES = {
 }
 # 1.9.8.6 is 1.9.8.5 with a new Seamless co-op engine (button icons, party HUD): the same notes.
 NOTES['1.9.8.6'] = NOTES['1.9.8.5']
+NOTES['1.9.8.7'] = (
+    None,
+    [('Fixes', [
+        'Fixed: the game closing with a lost GPU ("device lost") after 15 to 75 minutes on some PCs. A particle '
+        'effect sometimes asked the GPU for billions of work groups, and the GPU hung until Windows reset it. '
+        'Such a request is now skipped, and the log names the shader.',
+        "Fixed: a crash when the driver's shader cache was saved while the PC was short on memory. It is saved "
+        'later instead.',
+        'The launcher no longer calls a lost GPU "video memory full" when the log also shows texture memory '
+        'pressure.',
+     ]),
+     ('Performance', [
+        'Screen-space reflections cost less at 1440p and 4K: native 4K went from about 62 to 83 FPS on an '
+        'RTX 5080.',
+     ]),
+     ('Seamless co-op', [
+        'The Seamless co-op engine is the one from 1.9.8.6.',
+     ])])
 
 
 class NewsPanel:
