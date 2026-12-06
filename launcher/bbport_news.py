@@ -474,6 +474,25 @@ NOTES['1.9.8.7'] = (
      ('Seamless co-op', [
         'The Seamless co-op engine is the one from 1.9.8.6.',
      ])])
+NOTES['1.9.8.8'] = (
+    None,
+    [('Smoother frame times', [
+        'Frames are shown at an even rhythm. With low latency on (the default on NVIDIA) the spread between '
+        'frames went from about 0.5 ms to about 0.1 ms on the test PC, and in the 60 FPS mode from 0.55 ms to '
+        '0.1 ms or less.',
+        'The 30, 60 and 90 FPS modes no longer keep two frames waiting: with low latency on, input lag went from '
+        'about 50 ms to about 6 ms.',
+        'The present thread runs at a higher priority and waits wake up on time more often.',
+     ]),
+     ('Linux', [
+        "FSR 4.1.2 can be chosen on Linux: it plays a set you record from AMD's SDK 2.4 DLL with tools/fsr4cap "
+        '(FSR_VERSION=4.1.2, folder fsr4_412).',
+        'Recording on RDNA 4 cards (RX 9070) now gives the right shaders, for 4.1.1 too. Thanks to the tester who '
+        'found it.',
+     ]),
+     ('Seamless co-op', [
+        'The Seamless co-op engine is the one from 1.9.8.6.',
+     ])])
 
 
 class NewsPanel:
