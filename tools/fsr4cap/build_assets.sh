@@ -4,6 +4,8 @@
 # Builds the FSR 4.1.1 asset set (fsr4_411/: SPIR-V of every pass, model weights) from AMD's
 # upscaler DLL, for upscaler=fsr411 (gpu/.../fsr411). Nothing of AMD's is downloaded or
 # shipped: the DLLs are the user's own (OptiScaler ships them, many games do).
+# FSR_VERSION=4.1.2 with AMD's SDK 2.4 DLL builds fsr4_412/ instead, for upscaler=fsr412 on
+# Linux (the same replay; same passes and weights layout, other shaders).
 #   1. builds dxil-spirv (pinned commit + dxil-spirv-class-bindings.patch) and fsr4cap.exe (MinGW);
 #   2. runs fsr4cap.exe under umu-run (Proton, vkd3d-proton): every output size class and quality
 #      ratio, recording the D3D12 frames (capture_all.sh);
@@ -18,10 +20,16 @@ upscaler=$(realpath "${1:?upscaler DLL}")
 loader=$(realpath "${2:?loader DLL}")
 work=$PWD/out/fsr4cap
 mkdir -p "$work"
+export FSR_VERSION=${FSR_VERSION:-4.1.1}
+case $FSR_VERSION in
+    4.1.1) set_dir=fsr4_411 upscaler_name=fsr411 ;;
+    4.1.2) set_dir=fsr4_412 upscaler_name=fsr412 ;;
+    *) echo "FSR_VERSION must be 4.1.1 or 4.1.2" >&2; exit 1 ;;
+esac
 
 if [[ -z ${BB_FSR4CAP_SHELL:-} ]] && command -v nix-shell >/dev/null; then
     exec env BB_FSR4CAP_SHELL=1 nix-shell -p pkgsCross.mingwW64.buildPackages.gcc cmake ninja gcc \
-        python3 spirv-tools umu-launcher git --run "bash $(printf %q "$0") $(printf %q "$upscaler") $(printf %q "$loader")"
+        python3 spirv-tools umu-launcher git --run "FSR_VERSION=$FSR_VERSION bash $(printf %q "$0") $(printf %q "$upscaler") $(printf %q "$loader")"
 fi
 
 # dxil-spirv: DXIL -> SPIR-V as vkd3d-proton translates it.
@@ -52,10 +60,12 @@ cp "$upscaler" "$work/amd_fidelityfx_upscaler_dx12.dll"
 cp "$loader" "$work/amd_fidelityfx_loader_dx12.dll"
 
 bash tools/fsr4cap/capture_all.sh "$work"
-python3 tools/fsr4cap/extract.py "$dx/build/dxil-spirv" "$work" fsr4_411
+python3 tools/fsr4cap/extract.py "$dx/build/dxil-spirv" "$work" "$set_dir"
+# The DLL's own version line (fsr4cap prints "provider: ..."); the game logs it with the set.
+grep -m1 '^provider:' "$work/fsr4cap.log" | sed 's/^provider: *//' > "$set_dir/version.txt" || true
 if [[ ${VERIFY:-0} == 1 ]]; then
     bash build.sh
     ninja -C out/gpu fsr4-bench >/dev/null
     bash tools/fsr4cap/verify.sh "$work"
 fi
-echo "FSR 4.1.1 assets in $PWD/fsr4_411 (bbport.ini: upscaler=fsr411)"
+echo "FSR $FSR_VERSION assets in $PWD/$set_dir (bbport.ini: upscaler=$upscaler_name)"

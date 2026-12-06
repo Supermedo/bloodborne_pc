@@ -408,6 +408,13 @@ std::string FpsText() {
 bool IsFsr41(int upscaler) {
     return upscaler == BbSettings::UpscalerFsr411 || upscaler == BbSettings::UpscalerFsr412;
 }
+// Windows groups 4.1.1 and 4.1.2 under one entry with a method popup; Linux lists both
+// replays (fsr4_411, fsr4_412) as plain entries.
+#ifdef _WIN32
+constexpr bool kFsr41Family = true;
+#else
+constexpr bool kFsr41Family = false;
+#endif
 struct Fsr41Route { int version, backend; const char* title; const char* method; int hint; };
 static constexpr Fsr41Route Fsr41Routes[] = {
     {BbSettings::UpscalerFsr412, 0, "FSR 4.1.2 - AMD Vulkan", "AMD Vulkan", Fsr41Ui::Hint412Vk},
@@ -503,23 +510,23 @@ void Menu() {
                                      "TAA (native anti-aliasing)", "DLSS (NVIDIA RTX)", "FSR 4.1.2 (experimental)"};
     static const char* later[] = {"XeSS"};
     int upscaler = s.upscaler;
-    if (ImGui::BeginCombo("Upscaler", IsFsr41(upscaler) ? Fsr41Ui::Text(Fsr41Ui::Family) : upscalers[upscaler])) {
+    if (ImGui::BeginCombo("Upscaler", kFsr41Family && IsFsr41(upscaler) ? Fsr41Ui::Text(Fsr41Ui::Family)
+                                                                       : upscalers[upscaler])) {
         static const int order[] = {BbSettings::UpscalerOff, BbSettings::UpscalerFsr3,
             BbSettings::UpscalerFsr4,
-#ifdef _WIN32
-            BbSettings::UpscalerFsr412,
-#else
+#ifndef _WIN32
             BbSettings::UpscalerFsr411,
 #endif
+            BbSettings::UpscalerFsr412,
             BbSettings::UpscalerTaa, BbSettings::UpscalerDlss};
-        static_assert(sizeof(order) / sizeof(*order) == BbSettings::UpscalerCount - 1);
+        static_assert(sizeof(order) / sizeof(*order) == BbSettings::UpscalerCount - kFsr41Family);
         for (const int i : order) {
             const bool supported = i == BbSettings::UpscalerFsr4 ? s.fsr4_supported.load()
                 : i == BbSettings::UpscalerFsr411 ? s.fsr411_supported.load()
-                : i == BbSettings::UpscalerFsr412 ? AnyFsr41()
+                : i == BbSettings::UpscalerFsr412 ? (kFsr41Family ? AnyFsr41() : s.fsr412_replay_supported.load())
                 : i == BbSettings::UpscalerDlss   ? s.dlss_supported.load() : true;
             ImGui::BeginDisabled(!supported);
-            const bool family = i == BbSettings::UpscalerFsr412;
+            const bool family = kFsr41Family && i == BbSettings::UpscalerFsr412;
             if (ImGui::Selectable(family ? Fsr41Ui::Text(Fsr41Ui::Family) : upscalers[i],
                                   family ? IsFsr41(upscaler) : i == upscaler)) {
                 if (family) {
@@ -545,9 +552,11 @@ void Menu() {
                 ImGui::SameLine();
                 if (family) {
                     ImGui::TextDisabled("- %s", Fsr41Ui::Text(Fsr41Ui::Unavailable));
-                } else if (i == BbSettings::UpscalerFsr411) {
+                } else if (i == BbSettings::UpscalerFsr411 || i == BbSettings::UpscalerFsr412) {
                     ImGui::TextDisabled("- unavailable");
-                    if (const char* problem = s.fsr411_problem.load()) Hint(problem);
+                    const char* problem = i == BbSettings::UpscalerFsr412 ? s.fsr412_problem.load()
+                                                                          : s.fsr411_problem.load();
+                    if (problem) Hint(problem);
                 } else {
                     ImGui::TextDisabled("- unsupported by this GPU");
                 }
@@ -598,7 +607,11 @@ void Menu() {
     }
     if (BbSettings::IsFsr4(s.upscaler)) {
         if (s.upscaler == BbSettings::UpscalerFsr412) {
+#ifdef _WIN32
             Hint("FSR 4.1.2 uses AMD SDK 2.4 through Vulkan or the AMD DX12 bridge. Both FSR 4.1.1 methods remain available.");
+#else
+            Hint("FSR 4.1.2 replays the model passes recorded from AMD's SDK 2.4 DLL (folder fsr4_412), in the same way as FSR 4.1.1. To record a set: tools/fsr4cap with FSR_VERSION=4.1.2.");
+#endif
         } else if (s.upscaler == BbSettings::UpscalerFsr411) {
 #ifdef _WIN32
             Hint("FSR 4.1.1 temporal upscaling uses the method selected above. AMD DX12 is included in the Windows package; Vulkan assets can be downloaded in the launcher. Quality presets and sharpening apply to both methods.");

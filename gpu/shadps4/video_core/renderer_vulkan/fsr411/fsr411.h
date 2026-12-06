@@ -40,6 +40,15 @@ struct Frame {
     bool auto_exposure = true;
 };
 
+/// The folder of the asset sets: BB_FSR411_DIR, else fsr4_411 (4.1.1); for FSR 4.1.2, a set
+/// recorded from AMD's SDK 2.4 DLL (tools/fsr4cap, FSR_VERSION=4.1.2): BB_FSR412_DIR, else
+/// fsr4_412. Relative to the working folder (the port's).
+std::string SetDirectory(bool fsr412);
+/// True when `dir` holds at least one set (its model weights).
+bool SetInstalled(const std::string& dir);
+/// The first line of `dir`/version.txt (build_assets.sh writes the DLL's provider there), or "".
+std::string SetVersion(const std::string& dir);
+
 class Upscaler {
 public:
     /// `dir`: the asset sets (t1080_m0 ... t2160_m1).

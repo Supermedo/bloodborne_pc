@@ -26,6 +26,16 @@ packaged data directory's `fsr4_411`. Fatal asset failures now select FSR 3.1 in
 the live settings, so the menu shows the active provider, retains the error, and
 allows retrying FSR 4 after changing the output/installing assets.
 
+FSR 4.1.2 on Linux (`upscaler=fsr412`) is the same replay on a set recorded from
+AMD's SDK 2.4 DLL: `FSR_VERSION=4.1.2 tools/fsr4cap/build_assets.sh <dll> <loader>`
+writes `fsr4_412` (same passes and weights layout as 4.1.1, other shaders) with
+the DLL's version line in `fsr4_412/version.txt`. The game looks for it in
+`BB_FSR412_DIR`, next to run.sh, or in the data directory, and shows FSR 3.1 with
+the reason when it is missing. Windows keeps its own 4.1.2 routes (AMD Vulkan,
+AMD DX12). On GPUs where vkd3d-proton offers matrix extensions (RDNA4), the DLL
+would record its matrix shaders, which the replay does not use; capture_all.sh
+and verify.sh hide those extensions (`VKD3D_DISABLE_EXTENSIONS`) while recording.
+
 `taa-shader-test` checks real SPIR-V output for accumulation, clipping, depth
 disocclusion, invalid history and out-of-frame motion on Vulkan (Lavapipe works).
 `out/taa-appimage-build.log` records these checks, settings round trips and 64

@@ -76,6 +76,8 @@ struct Fsr4Upscaler::Impl {
     std::deque<std::pair<u64, u64>> in_flight; ///< provider frame id, scheduler tick
     // bbport: FSR 4.1.1 (upscaler=fsr411): the replay of AMD's 4.1.1 DLL (fsr411/).
     std::unique_ptr<Fsr411::Upscaler> fsr411;
+    // Linux FSR 4.1.2: the same replay on a set recorded from AMD's SDK 2.4 DLL (fsr4_412).
+    std::unique_ptr<Fsr411::Upscaler> fsr412;
     std::deque<u64> fsr411_ticks; ///< scheduler ticks of its recent frames (constant ring)
     std::string fsr411_described;
 #ifdef _WIN32
@@ -317,14 +319,18 @@ struct Fsr4Upscaler::Impl {
             return true;
         }
 #endif
+        const bool v412 = BbSettings::Get().upscaler == BbSettings::UpscalerFsr412;
+        const std::string name = v412 ? "FSR 4.1.2" : "FSR 4.1.1";
         if (!instance.IsFsr411Supported()) {
-            Fail("FSR 4.1.1 needs INT8 dot products and VK_VALVE_shader_mixed_float_dot_product", true);
+            Fail(name + " needs INT8 dot products and VK_VALVE_shader_mixed_float_dot_product", true);
             return false;
         }
-        if (!fsr411) {
-            const char* env = std::getenv("BB_FSR411_DIR");
-            fsr411 = std::make_unique<Fsr411::Upscaler>(instance.GetPhysicalDevice(), instance.GetDevice(),
-                                                        env && env[0] ? env : "fsr4_411");
+        auto& replay = v412 ? fsr412 : fsr411;
+        if (!replay) {
+            const std::string dir = Fsr411::SetDirectory(v412);
+            replay = std::make_unique<Fsr411::Upscaler>(instance.GetPhysicalDevice(), instance.GetDevice(), dir);
+            if (const std::string recorded = Fsr411::SetVersion(dir); !recorded.empty())
+                std::printf("%s: set %s was recorded from %s\n", name.c_str(), dir.c_str(), recorded.c_str());
         }
         // Its constant ring holds kFramesInFlight frames: the oldest must be done.
         while (fsr411_ticks.size() >= Fsr411::kFramesInFlight) {
@@ -346,15 +352,17 @@ struct Fsr4Upscaler::Impl {
         g.sharpen = f.sharpen && f.sharpness > 0.0f;
         g.reset = f.reset;
         g.auto_exposure = f.auto_exposure;
-        if (!fsr411->Record(g)) {
+        if (!replay->Record(g)) {
             // Missing assets are permanent for this session; the menu shows the reason.
-            Fail("FSR 4.1.1: " + fsr411->Error(), fsr411->Error().starts_with("missing"));
+            Fail(name + ": " + replay->Error(), replay->Error().starts_with("missing"));
             return false;
         }
+        // One tick queue for both replays: waiting on the oldest of the last frames is
+        // at least as late as each replay's own constant-ring slot needs.
         fsr411_ticks.push_back(scheduler.CurrentTick());
-        if (const std::string d = fsr411->Describe(); d != fsr411_described) {
+        if (const std::string d = name + " replay, " + replay->Describe(); d != fsr411_described) {
             fsr411_described = d;
-            std::printf("Upscaler: FSR 4.1.1 replay, %s\n", d.c_str());
+            std::printf("Upscaler: %s\n", d.c_str());
         }
         problem.clear();
         return true;

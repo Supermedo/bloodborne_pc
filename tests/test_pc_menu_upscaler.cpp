@@ -59,26 +59,32 @@ int main() {
                     "explicit retry switched an unavailable persisted method");
         }
         // Exercise both platform policies, including a stale Windows support table on Linux.
-        for (const bool native : {false, true}) {
+        // Linux 4.1.2 is the replay of its own recorded set (fsr412_replay_supported).
+        for (const bool native : {false, true})
+        for (const bool replay412 : {false, true}) {
             s.fsr411_supported = native;
+            s.fsr412_replay_supported = replay412;
             for (unsigned mask = 0; mask != 16; ++mask) {
                 for (int row = 0; row != 2; ++row)
                     for (int backend = 0; backend != 2; ++backend)
                         s.fsr41_backend_supported[row][backend] = (mask & (1u << (row * 2 + backend))) != 0;
                 Require(BbPcFsr::Supported<false>(s, UpscalerFsr411) == native,
                         "Linux native 4.1.1 availability depends on the Windows table");
-                Require(!BbPcFsr::Supported<false>(s, UpscalerFsr412) &&
-                        BbPcFsr::Backend<false>(s, UpscalerFsr411) == -1,
-                        "Linux unexpectedly offers or routes a Windows SDK method");
+                Require(BbPcFsr::Supported<false>(s, UpscalerFsr412) == replay412,
+                        "Linux 4.1.2 availability depends on the Windows table");
+                Require(BbPcFsr::Backend<false>(s, UpscalerFsr411) == -1 &&
+                        BbPcFsr::Backend<false>(s, UpscalerFsr412) == -1,
+                        "Linux unexpectedly routes a Windows SDK method");
                 s.fsr411_backend = Fsr411Dx12;
                 s.fsr41_version = UpscalerFsr412;
                 Require(BbPcFsr::Select<false>(s, UpscalerFsr411) == native &&
-                        !BbPcFsr::Select<false>(s, UpscalerFsr412),
-                        "Linux route selection differs from its native availability");
+                        BbPcFsr::Select<false>(s, UpscalerFsr412) == replay412,
+                        "Linux route selection differs from its replay availability");
                 Require(s.fsr411_backend == Fsr411Dx12 && s.fsr41_version == UpscalerFsr412,
                         "Linux selection overwrote Windows route preferences");
             }
         }
+        s.fsr412_replay_supported = false;
         for (const int provider : {UpscalerFsr4, UpscalerFsr411, UpscalerFsr412}) {
             if (provider != UpscalerFsr4) {
                 s.fsr41_backend_supported[provider == UpscalerFsr412][0] = true;

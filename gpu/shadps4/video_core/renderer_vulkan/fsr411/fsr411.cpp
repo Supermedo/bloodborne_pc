@@ -782,4 +782,29 @@ std::string Upscaler::Describe() const {
     return impl->set + " output " + std::to_string(impl->out_w) + "x" + std::to_string(impl->out_h);
 }
 
+std::string SetDirectory(bool fsr412) {
+    const char* env = std::getenv(fsr412 ? "BB_FSR412_DIR" : "BB_FSR411_DIR");
+    return env && env[0] ? env : fsr412 ? "fsr4_412" : "fsr4_411";
+}
+
+bool SetInstalled(const std::string& dir) {
+    for (const char* set : {"t1080_m0", "t1080_m1", "t2160_m0", "t2160_m1"}) {
+        std::ifstream file(dir + "/" + set + "/initializer.bin", std::ios::binary | std::ios::ate);
+        if (file && file.tellg() > 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::string SetVersion(const std::string& dir) {
+    std::ifstream file(dir + "/version.txt");
+    std::string line;
+    std::getline(file, line);
+    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) {
+        line.pop_back();
+    }
+    return line;
+}
+
 } // namespace Fsr411

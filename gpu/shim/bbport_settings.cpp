@@ -253,6 +253,23 @@ void ConfigureUpscalerSupport(bool fsr4, bool fsr411, const char* fsr411_problem
     }
 }
 
+void ConfigureFsr412Replay(bool supported, const char* problem) {
+    auto& v = Get();
+    static std::string kept_problem;
+    kept_problem = supported ? "" : problem ? problem : "FSR 4.1.2 replay unavailable";
+    v.fsr412_problem = supported ? nullptr : kept_problem.c_str();
+    v.fsr412_replay_supported = supported;
+    if (v.upscaler == UpscalerFsr412 && !supported) {
+        static std::string kept;
+        kept = kept_problem;
+        std::printf("Upscaler: %s unavailable: %s; falling back to FSR 3.1 before the first frame\n",
+                    UpscalerName(UpscalerFsr412), kept.c_str());
+        kept += "; using FSR 3.1";
+        v.fsr4_problem = kept.c_str();
+        UpscalerFailure(UpscalerFsr412);
+    }
+}
+
 void SelectUpscaler(int provider) {
     auto& v = Get();
     provider = std::clamp(provider, int(UpscalerOff), UpscalerCount - 1);

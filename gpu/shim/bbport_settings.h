@@ -177,6 +177,10 @@ struct Values {
     std::atomic<const char*> fsr4_problem{nullptr};
     std::atomic<bool> fsr4_supported{false}, fsr411_supported{false};
     std::atomic<const char*> fsr411_problem{nullptr};
+    /// Linux: FSR 4.1.2 as the replay of a set recorded from AMD's SDK 2.4 DLL (fsr4_412), or why
+    /// not. Windows uses AMD's own 4.1.2 providers (fsr41_backend_supported) instead.
+    std::atomic<bool> fsr412_replay_supported{false};
+    std::atomic<const char*> fsr412_problem{nullptr};
     /// DLSS (bbport_dlss.dll, NVIDIA RTX) is ready, or why not (null before the device exists).
     std::atomic<bool> dlss_supported{false};
     std::atomic<const char*> dlss_problem{nullptr};
@@ -251,6 +255,9 @@ Values& Get();
 void Load();
 /// Checks the loaded choice before the first frame; unsupported FSR 4 uses FSR 3.1.
 void ConfigureUpscalerSupport(bool fsr4, bool fsr411, const char* fsr411_problem = nullptr);
+/// Linux: whether the FSR 4.1.2 replay can run (device and set); a loaded fsr412 choice that
+/// cannot uses FSR 3.1 before the first frame, as ConfigureUpscalerSupport does.
+void ConfigureFsr412Replay(bool supported, const char* problem);
 /// Explicit selection/retry; unlike runtime fallback this may change the saved choice.
 void SelectUpscaler(int provider);
 void UpscalerFailure(int provider);

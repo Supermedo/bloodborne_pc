@@ -23,6 +23,10 @@ export BB_CONFIG=${BB_CONFIG:-$data/bbport.ini}
 if [[ -z ${BB_FSR411_DIR:-} && ! -d fsr4_411 && -d $data/fsr4_411 ]]; then
     export BB_FSR411_DIR=$data/fsr4_411
 fi
+# FSR 4.1.2 replay set (build_assets.sh with FSR_VERSION=4.1.2), looked up the same way.
+if [[ -z ${BB_FSR412_DIR:-} && ! -d fsr4_412 && -d $data/fsr4_412 ]]; then
+    export BB_FSR412_DIR=$data/fsr4_412
+fi
 if [[ -z ${BB_PREBUILT:-} && -z ${BB_IN_NIX_SHELL:-} ]] && ! { command -v pkg-config >/dev/null && pkg-config --exists vulkan sdl3; } && command -v nix-shell >/dev/null; then
     args=''; if (( $# )); then args=$(printf '%q ' "$@"); fi
     exec env BB_IN_NIX_SHELL=1 nix-shell shell.nix --run "bash run.sh $args"

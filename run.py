@@ -646,6 +646,8 @@ def main():
     env.setdefault('BB_FSR4VK_DIR', str((data / 'fsr4vk').resolve()))
     if not env.get('BB_FSR411_DIR') and not (PORT / 'fsr4_411').is_dir() and (data / 'fsr4_411').is_dir():
         env['BB_FSR411_DIR'] = str(data / 'fsr4_411')
+    if not env.get('BB_FSR412_DIR') and not (PORT / 'fsr4_412').is_dir() and (data / 'fsr4_412').is_dir():
+        env['BB_FSR412_DIR'] = str(data / 'fsr4_412')
 
     probe = Path(env['BB_PROBE']) if env.get('BB_PROBE') else find_executable('bb-probe.exe')
     if not probe or not probe.is_file():

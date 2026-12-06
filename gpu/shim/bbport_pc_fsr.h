@@ -9,7 +9,7 @@ inline constexpr bool Windows = true;
 inline constexpr bool Windows = false;
 #endif
 
-// The Windows table describes DLL/bridge routes; Linux uses the native 4.1.1 check.
+// The Windows table describes DLL/bridge routes; Linux uses its replay checks.
 template <bool windows = Windows>
 int Backend(const BbSettings::Values& s, int version) {
     if constexpr (!windows) return -1;
@@ -26,7 +26,9 @@ int Backend(const BbSettings::Values& s, int version) {
 template <bool windows = Windows>
 bool Supported(const BbSettings::Values& s, int version) {
     if constexpr (windows) return Backend<true>(s, version) >= 0;
-    return version == BbSettings::UpscalerFsr411 && s.fsr411_supported.load();
+    // Linux: 4.1.1 and 4.1.2 are replays (fsr4_411, fsr4_412), never the Windows table.
+    return version == BbSettings::UpscalerFsr411 ? s.fsr411_supported.load()
+         : version == BbSettings::UpscalerFsr412 && s.fsr412_replay_supported.load();
 }
 
 template <bool windows = Windows>

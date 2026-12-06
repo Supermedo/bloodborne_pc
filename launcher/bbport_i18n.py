@@ -95,6 +95,8 @@ EN = {
     "Нет ассетов: tools/fetch_fsr4_assets.sh": "No assets: tools/fetch_fsr4_assets.sh",
     "Ассеты для выбранного режима найдены": "Assets for the selected mode found",
     "{}. Установите полный набор fsr4_411 в {}.": "{}. Install the full fsr4_411 set into {}.",
+    "{}. Запишите набор FSR 4.1.2 (tools/fsr4cap, FSR_VERSION=4.1.2) в {}.":
+        "{}. Record an FSR 4.1.2 set (tools/fsr4cap, FSR_VERSION=4.1.2) into {}.",
     "Сглаживание в разрешении вывода без модели FSR": "Anti-aliasing at the output resolution, no FSR model",
     "Нет или повреждён файл {}": "Missing or damaged file {}",
     # Effects

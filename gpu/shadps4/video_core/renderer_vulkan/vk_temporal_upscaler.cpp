@@ -28,6 +28,7 @@
 #include "video_core/renderer_vulkan/vk_shader_util.h"
 #include "video_core/renderer_vulkan/vk_camera_motion.h"
 #include "video_core/renderer_vulkan/vk_frame_capture.h"
+#include "video_core/renderer_vulkan/fsr411/fsr411.h"
 #include "video_core/renderer_vulkan/vk_frame_generation.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_runtime.h"
@@ -168,6 +169,17 @@ TemporalUpscaler::TemporalUpscaler(const Instance& instance_, Scheduler& schedul
     // Reject unsupported shaders before allocating resources or recording a frame.
     BbSettings::ConfigureUpscalerSupport(instance.IsFsr4Int8Supported(),
                                          instance.IsFsr411Supported(), instance.Fsr411Problem());
+#ifndef _WIN32
+    // Linux plays FSR 4.1.2 from its own recorded set (fsr4_412) with the 4.1.1 replay engine.
+    {
+        const bool device = instance.IsFsr411Supported();
+        const bool set = Fsr411::SetInstalled(Fsr411::SetDirectory(true));
+        BbSettings::ConfigureFsr412Replay(
+            device && set,
+            !device ? instance.Fsr411Problem()
+                    : "no FSR 4.1.2 set (fsr4_412); record one with tools/fsr4cap and FSR_VERSION=4.1.2");
+    }
+#endif
     // Discovery already initializes this selection. A user change during the
     // queries is still detected on frame start, without a redundant initial owner.
     const int initial_upscaler = BbSettings::Get().upscaler.load();
@@ -2407,9 +2419,14 @@ namespace Vulkan {
 bool TemporalUpscaler::UseFsr4() const {
     const int selected = BbSettings::Get().upscaler;
     const auto& settings = BbSettings::Get();
+#ifdef _WIN32
+    const bool supported412 = settings.FsrMethodSupported(selected, BbSettings::Fsr411Vulkan) ||
+                              settings.FsrMethodSupported(selected, BbSettings::Fsr411Dx12);
+#else
+    const bool supported412 = settings.fsr412_replay_supported.load();
+#endif
     const bool supported = selected == BbSettings::UpscalerFsr412
-                               ? (settings.FsrMethodSupported(selected, BbSettings::Fsr411Vulkan) ||
-                                  settings.FsrMethodSupported(selected, BbSettings::Fsr411Dx12))
+                               ? supported412
                            : selected == BbSettings::UpscalerFsr411
                                ? instance.IsFsr411Supported()
                                : instance.IsFsr4Int8Supported();

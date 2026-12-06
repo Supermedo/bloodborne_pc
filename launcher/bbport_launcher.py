@@ -39,7 +39,7 @@ MAX_LOG_LINES = 5000
 
 # Choices: (label, value). The first entry is the default. Labels are translated when shown.
 UI_LANGUAGES = [("Как в системе", ""), ("Русский", "ru"), ("English", "en")]
-UPSCALERS = [("FSR 4", "fsr4"), ("FSR 4.1.1", "fsr411"), ("FSR 3", "fsr3"),
+UPSCALERS = [("FSR 4", "fsr4"), ("FSR 4.1.1", "fsr411"), ("FSR 4.1.2", "fsr412"), ("FSR 3", "fsr3"),
              ("TAA (нативное сглаживание)", "taa"), ("Выключен", "off")]
 PRESETS = [("Native AA", 0), ("Quality (x1.5)", 1), ("Balanced (x1.7)", 2),
            ("Performance (x2)", 3), ("Ultra Performance (x3)", 4)]
@@ -631,13 +631,20 @@ class LauncherWindow(Adw.ApplicationWindow):
         if value == "fsr4":
             ok = (PORT_DIR / "fsr4_shaders").is_dir()
             hint = tr("Ассеты найдены") if ok else tr("Нет ассетов: tools/fetch_fsr4_assets.sh")
-        elif value == "fsr411":
-            directory = Path(os.environ["BB_FSR411_DIR"]) if os.environ.get("BB_FSR411_DIR") else (
-                PORT_DIR / "fsr4_411" if (PORT_DIR / "fsr4_411").is_dir() else DATA_DIR / "fsr4_411")
+        elif value in ("fsr411", "fsr412"):
+            # Both are replays of recorded sets: fsr4_411, and fsr4_412 from AMD's SDK 2.4 DLL.
+            folder, env = ("fsr4_411", "BB_FSR411_DIR") if value == "fsr411" else ("fsr4_412", "BB_FSR412_DIR")
+            directory = Path(os.environ[env]) if os.environ.get(env) else (
+                PORT_DIR / folder if (PORT_DIR / folder).is_dir() else DATA_DIR / folder)
             problem = fsr411_problem(directory, combo_value(self.output_row),
                                      int(combo_value(self.preset_row)))
-            hint = tr("Ассеты для выбранного режима найдены") if not problem else (
-                tr("{}. Установите полный набор fsr4_411 в {}.").format(problem, directory))
+            if not problem:
+                hint = tr("Ассеты для выбранного режима найдены")
+            elif value == "fsr411":
+                hint = tr("{}. Установите полный набор fsr4_411 в {}.").format(problem, directory)
+            else:
+                hint = tr("{}. Запишите набор FSR 4.1.2 (tools/fsr4cap, FSR_VERSION=4.1.2) в {}.").format(
+                    problem, directory)
         else:
             hint = tr("Сглаживание в разрешении вывода без модели FSR") if value == "taa" else None
         self.preset_row.set_sensitive(value not in ("taa", "off"))
