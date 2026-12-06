@@ -676,6 +676,15 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
 
     Common::SetCurrentThreadName("shadPS4:PresentThread");
     Common::SetCurrentThreadRealtime(vblank_period);
+#ifdef _WIN32
+    // bbport: SetCurrentThreadRealtime does nothing on Windows: the thread that times the flips
+    // ran at normal priority beside the game's busy threads and woke up to 4.7 ms late for a
+    // frame's time (present pacing counted 10 to 24 late wake-ups every 5 seconds at 120 FPS).
+    // It sleeps nearly all the time; BB_PRESENT_PRIORITY=0: as before.
+    if (EmulatorSettingsImpl::Flag("BB_PRESENT_PRIORITY", true)) {
+        Common::SetCurrentThreadPriority(Common::ThreadPriority::Critical);
+    }
+#endif
 
     Common::AccurateTimer timer{vblank_period};
 
@@ -723,30 +732,88 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     };
 
     // bbport: with a frame limit (uncapped presets) a queued flip is presented as soon as it
-    // arrives and its slot allows, between vblanks, instead of on the next vblank tick.
-    const bool immediate_flips = frame_limit != 0;
+    // arrives and its slot allows, between vblanks, instead of on the next vblank tick. Uncapped
+    // without a limit (frame cap "none", vblank 480 Hz) too: waiting for the next 2 ms tick, which
+    // the millisecond timer woke up to a millisecond late, added up to 3 ms to a frame's time.
+    bool immediate_flips = frame_limit != 0 || EmulatorSettings.GetVblankFrequency() >= 480;
+    // bbport: low latency in the presets that flip on vblanks (LowLatency::LimitsVblankPresets):
+    // their rate is kept before the game starts a frame, and a finished frame is flipped at once,
+    // as with a frame limit. Known once Vulkan is up, before the game's first frame.
+    bool vblank_limited = false;
+    bool limit_known = immediate_flips;
+
+    // bbport: the presets that flip on vblanks (30, 60, 90 FPS) wait for each tick precisely on a
+    // fixed grid. The accurate timer slept on the millisecond timer and made up the error at the
+    // next sleep: ticks, and so the frames, came 14.6 to 18 ms apart at 60 FPS (stddev 0.55 ms).
+    // Up to 120 Hz only (the wait spins its last half millisecond); BB_PRECISE_VBLANK=0: as before.
+    bool precise_ticks = !immediate_flips && EmulatorSettings.GetVblankFrequency() <= 120 &&
+                         EmulatorSettingsImpl::Flag("BB_PRECISE_VBLANK", true);
+    auto next_tick = std::chrono::steady_clock::now();
+    const auto wait_for_tick = [&] {
+        const auto now = std::chrono::steady_clock::now();
+        if (now < next_tick) {
+            Common::PreciseSleepUntil(next_tick);
+        } else if (now - next_tick > vblank_period) {
+            next_tick = now; // after a stall (debugger, hitch): no burst of ticks to catch up
+        }
+        next_tick += vblank_period;
+    };
+
+    // bbport: present pacing with low latency (bbport_present_pacing.h): a done frame waits for
+    // its start plus the lead, so frames that start a period apart are also shown a period apart.
+    const auto pace = [](const Request& request) {
+        if (BbSettings::Get().frame_gen_flip_limit.load(std::memory_order_relaxed) > 0 ||
+            !Vulkan::LowLatency::PacesFrames()) {
+            return;
+        }
+        const auto target = Vulkan::LowLatency::PresentTarget(request.frame->latency_id);
+        if (target > std::chrono::steady_clock::now()) {
+            Common::PreciseSleepUntil(target);
+        }
+        Vulkan::LowLatency::PresentShown(target);
+    };
 
     while (!token.stop_requested()) {
-        timer.Start();
+        if (!limit_known && Vulkan::LowLatency::Initialized()) {
+            limit_known = true;
+            vblank_limited = Vulkan::LowLatency::LimitsVblankPresets();
+            if (vblank_limited) {
+                immediate_flips = true;
+                precise_ticks = false; // the limiter keeps the frames' times, not the ticks
+            }
+        }
+        if (vblank_limited) {
+            Vulkan::LowLatency::VblanksPerFlip(main_port.flip_rate + 1);
+        }
+        if (precise_ticks) {
+            wait_for_tick();
+        } else {
+            timer.Start();
+        }
         const auto tick_deadline = std::chrono::steady_clock::now() + vblank_period;
 
         if (DebugState.IsGuestThreadsPaused()) {
             DrawLastFrame();
-            timer.End();
+            if (!precise_ticks) {
+                timer.End();
+            }
             continue;
         }
 
         // Check if it's time to take a request.
         auto& vblank_status = main_port.vblank_status;
         const auto now = std::chrono::steady_clock::now();
-        const bool flip_slot = !frame_limit || now >= next_flip;
-        if (flip_slot && vblank_status.count % (main_port.flip_rate + 1) == 0) {
+        // bbport: immediate flips keep their slots here too; vblank flips go by the vblank count.
+        const bool flip_slot = !immediate_flips || now >= next_flip;
+        const u32 vblanks = main_port.flip_rate + 1;
+        if (flip_slot && (vblank_limited || vblank_status.count % vblanks == 0)) {
             const auto request = receive_request();
-            if (request && frame_limit) {
+            if (request && immediate_flips) {
                 next_flip = next_slot(next_flip);
             }
             if (!request) {
-                if (timer.GetTotalWait().count() < 0) { // Dont draw too fast
+                // Dont draw too fast (precise ticks: one tick is the pace).
+                if (precise_ticks || timer.GetTotalWait().count() < 0) {
                     if (!main_port.is_open) {
                         DrawBlankFrame();
                     } else if (ImGui::Core::MustKeepDrawing()) {
@@ -754,6 +821,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                     }
                 }
             } else {
+                pace(request);
                 Flip(request);
                 FRAME_END;
             }
@@ -783,8 +851,10 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
             main_port.vblank_cv.notify_all();
         }
 
-        if (!immediate_flips || main_port.flip_rate != 0) {
-            timer.End();
+        if (!immediate_flips || (main_port.flip_rate != 0 && !vblank_limited)) {
+            if (!precise_ticks) {
+                timer.End();
+            }
             continue;
         }
         while (!token.stop_requested()) {
@@ -803,6 +873,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
             }
             const auto request = receive_request();
             if (request) {
+                pace(request);
                 next_flip = next_slot(next_flip);
                 Flip(request);
                 FRAME_END;

@@ -2307,8 +2307,13 @@ s32 PS4_SYSV_ABI sceGnmSubmitAndFlipCommandBuffersForWorkload(
             return patch_result;
         }
 
+        // bbport: the frame's id in line before the GPU thread can reach its flip.
+        Vulkan::LowLatency::FrameSubmitting();
         result = PerformSubmit(count, const_cast<const u32**>(dcb_gpu_addrs), dcb_sizes_in_bytes,
                                const_cast<const u32**>(ccb_gpu_addrs), ccb_sizes_in_bytes);
+        if (result != ORBIS_OK) {
+            Vulkan::LowLatency::FrameNotSubmitted();
+        }
     }
     // bbport: Reflex / Anti-Lag 2 wait here, between the game's frames (vk_low_latency.h).
     if (result == ORBIS_OK) {

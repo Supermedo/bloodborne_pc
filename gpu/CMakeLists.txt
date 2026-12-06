@@ -613,6 +613,11 @@ add_executable(fsr41-fused-output-test EXCLUDE_FROM_ALL ../tests/test_fsr41_fuse
 target_include_directories(fsr41-fused-output-test PRIVATE shim shadps4 ${SHADER_INCLUDE})
 target_compile_options(fsr41-fused-output-test PRIVATE -fPIC)
 target_link_libraries(fsr41-fused-output-test PRIVATE Vulkan::Vulkan)
+# Present pacing with low latency (bbport_present_pacing.h): plain arithmetic, no device.
+add_executable(present-pacing-test EXCLUDE_FROM_ALL ../tests/test_present_pacing.cpp)
+target_include_directories(present-pacing-test PRIVATE shim)
+target_compile_options(present-pacing-test PRIVATE -UNDEBUG)
+
 add_dependencies(fsr41-fused-output-test host_shaders)
 
 # Normalize dependency include paths for the Windows driver integration.

@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <ctime>
 #include <string>
 #include <thread>
@@ -230,7 +231,15 @@ void SetThreadName(void* thread, const char* name) {
 void PreciseSleepUntil(std::chrono::steady_clock::time_point deadline) {
     using namespace std::chrono;
     // Woken this long before the deadline, the rest is spun: covers the timer's lateness.
-    constexpr auto spin_margin = microseconds(500);
+    // bbport: the margin follows how late the timer wakes on this PC (per thread): the slowest
+    // recent wake-up, fading by 0.5% a wait, plus 100 us. A fixed 500 us was too little on an
+    // RTX 5080 / Ryzen 7800X3D PC: the high-resolution timer woke 270 us late (median), 540 us
+    // (p99), up to 1 ms, so 4% of the waits for a frame's time ended late (present pacing).
+    // At most 1 ms: a wake-up later than 2 ms is the thread not being scheduled (a busy PC),
+    // which spinning longer does not help, so it is not counted.
+    static thread_local double slowest_us = 400.0;
+    const auto spin_margin =
+        microseconds(static_cast<long long>(std::clamp(slowest_us + 100.0, 300.0, 1000.0)));
     const auto now = steady_clock::now();
     if (deadline - now > spin_margin) {
 #ifdef _WIN32
@@ -242,6 +251,10 @@ void PreciseSleepUntil(std::chrono::steady_clock::time_point deadline) {
         };
         if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) {
             WaitForSingleObject(timer, INFINITE);
+            const double late_us =
+                duration<double, std::micro>(steady_clock::now() - (deadline - spin_margin)).count();
+            slowest_us = late_us < 2000.0 ? std::max(late_us, slowest_us * 0.995)
+                                          : slowest_us * 0.995;
         } else {
             // No high-resolution timer (before Windows 10 1803): millisecond sleeps.
             const auto coarse = deadline - milliseconds(2);

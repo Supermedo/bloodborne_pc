@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -11,6 +12,9 @@
 #include <thread>
 #include <mutex>
 #include <string_view>
+#include <cmath>
+#include <vector>
+#include "bbport_present_pacing.h"
 #include "bbport_settings.h"
 #include "common/logging/log.h"
 #include "common/thread.h"
@@ -76,6 +80,28 @@ struct State {
     u64 frame = 1; ///< the frame the game works on (game render thread)
     std::mutex queue_mutex;
     std::deque<u64> submitted; ///< submitted, not flipped yet (game thread to GPU thread)
+
+    /// bbport: present pacing (bbport_present_pacing.h); BB_PRESENT_PACING=0 turns it off.
+    /// Only the VideoOut present thread uses the pacer.
+    bool present_pacing = true;
+    BbPresentPacing::Pacer pacer;
+    const std::chrono::steady_clock::time_point pacing_epoch = std::chrono::steady_clock::now();
+    double lead_sum_ms = 0.0, held_sum_ms = 0.0, late_wake_max_ms = 0.0;
+    u32 lead_frames = 0, held_frames = 0, late_wakes = 0;
+    /// The time between presents of game frames, what frame-time graphs (RTSS, PresentMon)
+    /// show: logged with the latency (measure_mutex).
+    std::chrono::steady_clock::time_point last_present{};
+    std::vector<double> present_intervals;
+
+    /// bbport: low latency in the presets that flip on vblanks (30, 60, 90 FPS): their rate is
+    /// kept before the game starts a frame, as with a frame limit, and VideoOut flips a finished
+    /// frame at once. `period` is then one vblank; a frame takes `preset_vblanks` of them (2 in
+    /// the 30 FPS preset, where the game waits for two vblanks itself) or the game's flip rate,
+    /// which VideoOut tells. BB_VBLANK_LIMIT=0: flips on the vblanks, as before.
+    bool vblank_limit = false;
+    u32 preset_vblanks = 1;
+    std::atomic<u32> vblanks_per_flip{1};
+    std::atomic<bool> initialized{false};
 };
 
 State state;
@@ -170,7 +196,17 @@ bool Flag(const char* name) {
     return env && env[0] == '1';
 }
 
+// The time between game frames the limit keeps: the frame limit's, or the vblank preset's.
+std::chrono::nanoseconds FramePeriod() {
+    if (!state.vblank_limit) {
+        return state.period;
+    }
+    return state.period *
+           std::max(state.preset_vblanks, state.vblanks_per_flip.load(std::memory_order_relaxed));
+}
+
 } // namespace
+
 
 void WatchLoop() {
     while (true) {
@@ -216,7 +252,16 @@ bool Wanted(u32 vendor_id) {
 }
 
 void Init(const Instance& instance) {
+    // VideoOut waits for this before it asks LimitsVblankPresets (every return below).
+    struct Initialized {
+        ~Initialized() {
+            state.initialized.store(true, std::memory_order_release);
+        }
+    } initialized;
     state.log = Flag("BB_FRAME_STATS") || Flag("BB_LATENCY_LOG");
+    if (const char* pacing = std::getenv("BB_PRESENT_PACING")) {
+        state.present_pacing = pacing[0] != '0';
+    }
     state.device = instance.GetDevice();
     if (state.log) {
         state.watcher = std::thread{WatchLoop};
@@ -273,6 +318,27 @@ void Init(const Instance& instance) {
     case Mode::Off:
         break;
     }
+    // bbport: the presets that flip on vblanks. There the game makes a frame only once the frame
+    // two before it was flipped, and VideoOut held each one for its tick: a finished frame
+    // waited behind the one before it, 50 ms from the game starting a frame to its present at
+    // 60 FPS (measured, 2026-12-06). Kept before the game starts a frame instead, the rate is
+    // the same and the frame is shown when done: 7.5 ms at 60 FPS, 6 ms at 30.
+    const char* vblank_limit = std::getenv("BB_VBLANK_LIMIT");
+    const u32 vblank_hz = EmulatorSettings.GetVblankFrequency();
+    if (!state.period.count() && vblank_hz <= 120 && !(vblank_limit && vblank_limit[0] == '0')) {
+        state.vblank_limit = true;
+        state.period = std::chrono::nanoseconds(1'000'000'000 / vblank_hz);
+        // The preset (BB_FPS): 30 on a 60 Hz vblank is the game's own 30 FPS, at flip rate 0.
+        if (const char* fps = std::getenv("BB_FPS")) {
+            const long rate = std::strtol(fps, nullptr, 10);
+            if (rate > 0 && rate < long(vblank_hz)) {
+                state.preset_vblanks = std::max(1u, u32((vblank_hz + rate / 2) / rate));
+            }
+        }
+        std::printf("Low latency: the %u FPS preset (%u Hz vblank) keeps its rate before each "
+                    "frame, a finished frame is flipped at once\n",
+                    vblank_hz / state.preset_vblanks, vblank_hz);
+    }
 }
 
 const void* SwapchainCreateNext() {
@@ -309,6 +375,28 @@ void OnSwapchain(vk::SwapchainKHR swapchain) {
     }
 }
 
+void FrameSubmitting() {
+    if (!Active()) {
+        return;
+    }
+    std::scoped_lock lock{state.queue_mutex};
+    // Flips that never came (a frame the game dropped) must not hold the ids back.
+    while (state.submitted.size() >= 8) {
+        state.submitted.pop_front();
+    }
+    state.submitted.push_back(state.frame);
+}
+
+void FrameNotSubmitted() {
+    if (!Active()) {
+        return;
+    }
+    std::scoped_lock lock{state.queue_mutex};
+    if (!state.submitted.empty() && state.submitted.back() == state.frame) {
+        state.submitted.pop_back();
+    }
+}
+
 void FrameSubmitted() {
     if (!Active()) {
         return;
@@ -325,15 +413,6 @@ void FrameSubmitted() {
         Marker(VK_LATENCY_MARKER_SIMULATION_END_NV, frame);
         Marker(VK_LATENCY_MARKER_RENDERSUBMIT_START_NV, frame);
     }
-    {
-        std::scoped_lock lock{state.queue_mutex};
-        // Flips that never came (a frame the game dropped) must not hold the ids back.
-        while (state.submitted.size() >= 8) {
-            state.submitted.pop_front();
-        }
-        state.submitted.push_back(frame);
-    }
-
     const u64 next = state.frame = frame + 1;
     if (state.mode == Mode::Reflex) {
         ReflexSleep();
@@ -346,13 +425,13 @@ void FrameSubmitted() {
         // As VideoOut's limiter did: the next start a period after the slot, but no earlier
         // than a period minus a little after this one (a late frame does not make the next
         // one early).
+        const auto period = FramePeriod();
         const auto now = std::chrono::steady_clock::now();
         if (state.next_start > now) {
             Common::PreciseSleepUntil(state.next_start);
         }
         const auto started = std::chrono::steady_clock::now();
-        state.next_start = std::max(state.next_start + state.period,
-                                    started + state.period - state.period / 16);
+        state.next_start = std::max(state.next_start + period, started + period - period / 16);
     }
     if (state.measure) {
         std::scoped_lock lock{state.measure_mutex};
@@ -363,6 +442,64 @@ void FrameSubmitted() {
 
 bool PacesFrames() {
     return state.mode != Mode::Off && state.period.count() != 0;
+}
+
+bool LimitsVblankPresets() {
+    return state.initialized.load(std::memory_order_acquire) && state.vblank_limit;
+}
+
+bool Initialized() {
+    return state.initialized.load(std::memory_order_acquire);
+}
+
+void VblanksPerFlip(u32 vblanks) {
+    state.vblanks_per_flip.store(std::max(vblanks, 1u), std::memory_order_relaxed);
+}
+
+std::chrono::steady_clock::time_point PresentTarget(u64 id) {
+    using namespace std::chrono;
+    if (!id || !state.present_pacing || !PacesFrames()) {
+        return {};
+    }
+    steady_clock::time_point start;
+    {
+        std::scoped_lock lock{state.measure_mutex};
+        const auto& times = state.times[id % state.times.size()];
+        if (times.id != id) {
+            return {};
+        }
+        start = times.start;
+    }
+    const auto period = FramePeriod();
+    const auto now = steady_clock::now();
+    const auto ms = [](steady_clock::time_point t) {
+        return duration<double, std::milli>(t - state.pacing_epoch).count();
+    };
+    const double show_ms =
+        state.pacer.Show(ms(start), ms(now), duration<double, std::milli>(period).count());
+    {
+        std::scoped_lock lock{state.measure_mutex};
+        state.lead_sum_ms += show_ms - ms(start);
+        ++state.lead_frames;
+        if (show_ms > ms(now)) {
+            state.held_sum_ms += show_ms - ms(now);
+            ++state.held_frames;
+        }
+    }
+    return state.pacing_epoch + duration_cast<nanoseconds>(duration<double, std::milli>(show_ms));
+}
+
+void PresentShown(std::chrono::steady_clock::time_point target) {
+    using namespace std::chrono;
+    const auto now = steady_clock::now();
+    state.pacer.Shown(duration<double, std::milli>(now - state.pacing_epoch).count());
+    if (target == steady_clock::time_point{} || now <= target) {
+        return;
+    }
+    const double late_ms = duration<double, std::milli>(now - target).count();
+    std::scoped_lock lock{state.measure_mutex};
+    state.late_wake_max_ms = std::max(state.late_wake_max_ms, late_ms);
+    state.late_wakes += late_ms > 0.25;
 }
 
 u64 RenderSubmitEnd() {
@@ -380,11 +517,12 @@ u64 RenderSubmitEnd() {
     if (id && state.mode == Mode::Reflex) {
         Marker(VK_LATENCY_MARKER_RENDERSUBMIT_END_NV, id);
     }
+    const auto now = std::chrono::steady_clock::now();
     if (id && state.measure) {
         std::scoped_lock lock{state.measure_mutex};
         auto& times = state.times[id % state.times.size()];
         if (times.id == id) {
-            times.flip = std::chrono::steady_clock::now();
+            times.flip = now;
         }
     }
     return id;
@@ -396,9 +534,17 @@ void PresentStart(u64 id) {
     }
     if (state.measure) {
         std::scoped_lock lock{state.measure_mutex};
+        const auto now = std::chrono::steady_clock::now();
         auto& times = state.times[id % state.times.size()];
         if (times.id == id) {
-            times.present = std::chrono::steady_clock::now();
+            times.present = now;
+        }
+        if (state.log) {
+            if (state.last_present != std::chrono::steady_clock::time_point{}) {
+                state.present_intervals.push_back(
+                    std::chrono::duration<double, std::milli>(now - state.last_present).count());
+            }
+            state.last_present = now;
         }
     }
     if (state.mode == Mode::Reflex) {
@@ -451,6 +597,41 @@ void PresentEnd(u64 id) {
                         state.parts_ms[2] / n, state.parts_ms[3] / n,
                         state.gpu_done_frames ? state.gpu_done_ms / state.gpu_done_frames : 0.0);
         }
+        // bbport: the time between presents of game frames (what RTSS and PresentMon graph).
+        if (state.log && state.present_intervals.size() > 2) {
+            auto& v = state.present_intervals;
+            std::vector<double> sorted = v;
+            std::sort(sorted.begin(), sorted.end());
+            const double median = sorted[sorted.size() / 2];
+            double sum = 0, sq = 0;
+            u32 spikes = 0;
+            for (const double ms : v) {
+                sum += ms;
+                sq += ms * ms;
+                spikes += ms > 1.5 * median;
+            }
+            const double mean = sum / v.size();
+            std::printf("Present pacing: median %.2f ms, stddev %.2f ms, min %.2f ms, p1 %.2f ms, "
+                        "p99 %.2f ms, %u over 1.5x median; ",
+                        median, std::sqrt(std::max(0.0, sq / v.size() - mean * mean)),
+                        sorted.front(), sorted[sorted.size() / 100],
+                        sorted[std::min(sorted.size() - 1, sorted.size() * 99 / 100)], spikes);
+            if (state.lead_frames) {
+                std::printf("pacing lead %.2f ms, %u of %u frames held %.2f ms on average; "
+                            "%u waits woke over 0.25 ms late (worst %.2f ms)\n",
+                            state.lead_sum_ms / state.lead_frames, state.held_frames,
+                            state.lead_frames,
+                            state.held_frames ? state.held_sum_ms / state.held_frames : 0.0,
+                            state.late_wakes, state.late_wake_max_ms);
+            } else {
+                std::printf("%s\n", !PacesFrames()         ? "no low latency limit"
+                                    : state.present_pacing ? "pacing on, no frames yet"
+                                                           : "present pacing off");
+            }
+        }
+        state.present_intervals.clear();
+        state.lead_sum_ms = state.held_sum_ms = state.late_wake_max_ms = 0.0;
+        state.lead_frames = state.held_frames = state.late_wakes = 0;
         state.window = now;
         state.latency_ms = state.latency_max_ms = 0.0;
         state.parts_ms = {};
@@ -459,6 +640,7 @@ void PresentEnd(u64 id) {
         state.latency_frames = 0;
     }
 }
+
 
 void WatchGpu(u64 id, vk::Semaphore semaphore, u64 value) {
     if (!id || !state.log || !semaphore) {
