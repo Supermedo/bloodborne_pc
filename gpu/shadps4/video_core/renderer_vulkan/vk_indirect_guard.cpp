@@ -90,9 +90,9 @@ Checked Checker::Prepare(vk::Buffer buffer, u64 offset, u64 hash, u64 address,
     }
     tickets[ticket % tickets.size()] = {ticket, hash, address,
                                         BbStats::gpu_frames.load(std::memory_order_relaxed)};
-    buffers[0] = {buffer, bound, offset - bound + 3 * sizeof(u32)};
-    buffers[1] = {slot_buffer, 0, u64{NumSlots} * SlotBytes};
-    buffers[2] = {report_buffer, 0, ReportBytes};
+    buffers[0] = vk::DescriptorBufferInfo{buffer, bound, offset - bound + 3 * sizeof(u32)};
+    buffers[1] = vk::DescriptorBufferInfo{slot_buffer, 0, u64{NumSlots} * SlotBytes};
+    buffers[2] = vk::DescriptorBufferInfo{report_buffer, 0, ReportBytes};
     push = {.limits = {limits[0], limits[1], limits[2], limits[3]},
             .source = static_cast<u32>((offset - bound) / sizeof(u32)),
             .slot = slot * (SlotBytes / static_cast<u32>(sizeof(u32))),
