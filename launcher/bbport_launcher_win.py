@@ -5,7 +5,8 @@
 Every setting of the port in one window: the game folder and saves, bbport.ini (upscaler,
 preset, output, effects), start-up options passed to run.py as environment variables
 (frame rate, presentation, HDR, ...), mods, third-party patches and the FSR 4 assets.
-Launcher options live in %APPDATA%/bbport-launcher/settings.json.
+Launcher options live in %APPDATA%/bbport-launcher/settings.json (RECOMPLAUNCHER_DATA/settings.json when
+RecompLauncher starts it).
 
 Frozen with PyInstaller (packaging/windows/package.sh) the same Bloodborne.exe also runs the
 game without the window (`--play`), run.py (`--run`) and the preparation scripts (`--script`),
@@ -36,7 +37,9 @@ import fetch_fsr4vk
 DATA_DIR = Path(os.environ.get('BB_DATA_DIR', PORT_DIR))
 # Co-op test build: its own settings, and no updates (a public release would replace it).
 COOP_TEST = False
-CONFIG_DIR = Path(os.environ.get('APPDATA', Path.home())) / ('bbport-launcher-coop' if COOP_TEST else 'bbport-launcher')
+# Started by RecompLauncher: its data folder for the game (RECOMPLAUNCHER_DATA), moved and backed up with the game.
+CONFIG_DIR = (Path(os.environ['RECOMPLAUNCHER_DATA']) if os.environ.get('RECOMPLAUNCHER_DATA') else
+              Path(os.environ.get('APPDATA', Path.home())) / ('bbport-launcher-coop' if COOP_TEST else 'bbport-launcher'))
 CONFIG_FILE = CONFIG_DIR / 'settings.json'
 PATCH_VERSION = '01.09'
 MAX_LOG_LINES = 6000
@@ -87,6 +90,8 @@ def saves_user_dir(s):
     its own characters (run.py COOP_SAVES), apart from the normal ones it would change."""
     user = Path(s.get('user_dir') or DATA_DIR / 'user')
     return user / saves.COOP_SAVES if plays_seamless(s) else user
+# Started by RecompLauncher, which installs this port's releases itself: no update check or install of its own.
+MANAGED = os.environ.get('RECOMPLAUNCHER') == '1'
 RELEASES_API = 'https://api.github.com/repos/Supermedo/bloodborne_pc/releases/latest'
 RELEASES_PAGE = 'https://github.com/Supermedo/bloodborne_pc/releases/latest'
 # The community site (install guide, FAQ, forum), linked from the side bar.
@@ -1598,7 +1603,7 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
         root.after(300, self.poll_trophies)
         root.after(800, self.temporary_warning)
         threading.Thread(target=self.detect_gpu, daemon=True).start()
-        if self.app.get('check_updates', True) and not COOP_TEST:
+        if self.app.get('check_updates', True) and not COOP_TEST and not MANAGED:
             threading.Thread(target=self.check_update, daemon=True).start()
 
     def temporary_warning(self):
@@ -6184,7 +6189,13 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
     # ---- updates -------------------------------------------------------------------------------
     def check_update_now(self):
         """The Check for updates buttons (Help, Advanced): asked at once, the answer either way."""
+        if MANAGED:
+            self.managed_updates()
+            return
         threading.Thread(target=self.check_update, args=(True,), daemon=True).start()
+
+    def managed_updates(self):
+        self.messagebox.showinfo('Bloodborne', _('RecompLauncher installs the updates of this installation.'))
 
     def check_update(self, manual=False):
         """Helper thread: asks GitHub for the newest release (and a beta for the next beta) and offers it. Asked by
@@ -6254,6 +6265,9 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
         """Downloads release `version`, checks it and starts an installer that puts it in place of this installation
         once this launcher has closed (saves, settings and mods stay; bbport_update). say(text) shows how far it is,
         failed() puts the caller's view back. One update at a time; False when nothing was started."""
+        if MANAGED:
+            self.managed_updates()
+            return False
         if self.updating:
             return False
         if self.game_running():
@@ -7339,6 +7353,10 @@ def restore_benchmark_backup(user):
 def main():
     global LANG
     args = sys.argv[1:]
+    if args[:1] in (['--prepare-content'], ['--recomplauncher-play']):
+        attach_stdio()
+        from bbport_recomplauncher import main as external_main
+        sys.exit(external_main(args, _ThisModule()))
     if args and args[0] in ('--run', '--script'):
         sys.exit(run_role(args))
     if args[:1] == ['--after'] and len(args) >= 2:
