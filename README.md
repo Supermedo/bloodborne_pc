@@ -145,6 +145,15 @@ If the game shows only a black screen, try **Advanced → Clear shader cache** f
 Crashes on AMD RDNA2 cards, slow FSR 4 and online errors are collected in
 [docs/WINDOWS_TROUBLESHOOTING.md](docs/WINDOWS_TROUBLESHOOTING.md).
 
+## Rescuing broken saves
+
+A character stuck in a broken event (the save hangs on load), or a state that cannot be
+reached in game any more, can often be fixed by editing the plaintext saves directly, without
+a hex editor: [Bloodborne Save Surgery](https://github.com/dawn0x36/bloodborne-save-surgery)
+reads and writes boss and event flags, re-anchors the flag region for deep saves, transplants
+a character position to a safe spot, and inherits states such as the Paleblood Moon from
+reference saves. Python 3 or Node.js, no dependencies. Exit the game fully and copy the whole
+user savedata folder somewhere safe before editing.
 ## Building from source
 
 See [packaging/windows/README.md](packaging/windows/README.md): MSYS2 CLANG64, `bash build.sh`,
