@@ -493,6 +493,27 @@ NOTES['1.9.8.8'] = (
      ('Seamless co-op', [
         'The Seamless co-op engine is the one from 1.9.8.6.',
      ])])
+NOTES['1.9.8.9'] = (
+    None,
+    [('Fewer hitches', [
+        'Far less shader stutter after loading in: the shaders for motion vectors are now saved and loaded at '
+        'the start like the others. On the test PC: none built on the test route, and about 25 instead of '
+        '120 to 280 in a real session. The first start after the update builds the shaders once more.',
+        'Reflex no longer oversleeps: the sleep ends as soon as the GPU has finished the frame, and never lasts '
+        'more than about two frames. Sleeps of 10 to 37 ms after a hitch are gone.',
+        'Fewer short hitches when the game reads back from the GPU: on NVIDIA the data is copied on a second '
+        'queue instead of waiting for the whole GPU. About 3 times fewer of these hitches on the test PC.',
+        'Smaller load-in hitches on cards with 8 GB or more: upload memory is made at the start and kept, new '
+        'textures are uploaded ahead of the frame, and the upscaler (DLSS, FSR) is prepared on a menu frame. '
+        'The first frame in the world went from about 170 to about 50 ms on the test PC.',
+     ]),
+     ('Low-end PCs', [
+        'Cards with less than 7 GB and integrated GPUs keep the memory use they had: none of the reserves above.',
+     ]),
+     ('Seamless co-op', [
+        'The Seamless co-op engine is the one from 1.9.8.6.',
+     ])])
+
 
 
 class NewsPanel:
