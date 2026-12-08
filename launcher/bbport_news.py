@@ -513,6 +513,24 @@ NOTES['1.9.8.9'] = (
      ('Seamless co-op', [
         'The Seamless co-op engine is the one from 1.9.8.6.',
      ])])
+NOTES['1.9.9'] = (
+    None,
+    [('Online', [
+        'Online play works with the Traditional Chinese text and with the CUSA03023 game: the game asked for an '
+        'empty server address and stopped at "cannot obtain server information". Thanks to Moodow for the fix.',
+     ]),
+     ('Controller', [
+        'With more than one controller listed (a virtual one left by DS4Windows, ViGEm or Steam next to the real '
+        'one), the game follows the controller you press buttons on instead of always reading the first one.',
+     ]),
+     ('Seamless co-op', [
+        'Seamless co-op opens on the monitor and at the window size chosen in the Display settings, like Play.',
+        'The Seamless co-op engine is the one from 1.9.8.6.',
+     ]),
+     ('Laptops', [
+        "AMD processor with an NVIDIA card: the launcher turns off AMD's switchable-graphics Vulkan layer, which "
+        'could hide the NVIDIA card ("no graphics card found").',
+     ])])
 
 
 
