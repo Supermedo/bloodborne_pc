@@ -166,7 +166,112 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
     }
 }
 
-BufferCache::~BufferCache() = default;
+BufferCache::~BufferCache() {
+    const auto device = instance.GetDevice();
+    if (side_fence) {
+        device.destroyFence(side_fence);
+    }
+    if (side_pool) {
+        device.destroyCommandPool(side_pool);
+    }
+}
+
+void BufferCache::CloseGpuWrites() {
+    if (open_writes.empty()) {
+        return;
+    }
+    const u64 tick = scheduler.CurrentTick();
+    for (const auto& [address, size] : open_writes) {
+        // Ticks only grow: the new stamp replaces what the range had.
+        gpu_write_ticks.Subtract(address, size);
+        gpu_write_ticks.Add(address, size, tick);
+    }
+    open_writes.clear();
+}
+
+bool BufferCache::SideDownload(const Buffer* arena, const Buffer* download,
+                               std::span<const vk::BufferCopy> copies, u64 write_tick) {
+    const vk::Queue queue = instance.GetReadbackQueue();
+    if (!queue || side_failed) {
+        return false;
+    }
+    std::scoped_lock lk{side_mutex};
+    const auto device = instance.GetDevice();
+    if (!side_pool) {
+        const auto [pool_result, pool] = device.createCommandPool({
+            .flags = vk::CommandPoolCreateFlagBits::eResetCommandBuffer,
+            .queueFamilyIndex = instance.GetGraphicsQueueFamilyIndex(),
+        });
+        if (pool_result != vk::Result::eSuccess) {
+            side_failed = true;
+            return false;
+        }
+        side_pool = pool;
+        const auto [cmd_result, cmdbufs] = device.allocateCommandBuffers({
+            .commandPool = side_pool,
+            .level = vk::CommandBufferLevel::ePrimary,
+            .commandBufferCount = 1,
+        });
+        const auto [fence_result, fence] = device.createFence({});
+        if (cmd_result != vk::Result::eSuccess || fence_result != vk::Result::eSuccess) {
+            side_failed = true;
+            return false;
+        }
+        side_cmdbuf = cmdbufs[0];
+        side_fence = fence;
+    }
+    if (side_cmdbuf.begin({.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit}) !=
+        vk::Result::eSuccess) {
+        return false;
+    }
+    side_cmdbuf.copyBuffer(arena->Handle(), download->Handle(), copies.size(), copies.data());
+    const vk::MemoryBarrier2 to_host = {
+        .srcStageMask = vk::PipelineStageFlagBits2::eCopy,
+        .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
+        .dstStageMask = vk::PipelineStageFlagBits2::eHost,
+        .dstAccessMask = vk::AccessFlagBits2::eHostRead,
+    };
+    side_cmdbuf.pipelineBarrier2(vk::DependencyInfo{
+        .memoryBarrierCount = 1,
+        .pMemoryBarriers = &to_host,
+    });
+    if (side_cmdbuf.end() != vk::Result::eSuccess) {
+        return false;
+    }
+    // The submission that wrote the memory signals write_tick on the work timeline (it is
+    // submitted, or being submitted by another thread: a timeline wait may come first).
+    const vk::Semaphore timeline = scheduler.GetWorkSemaphore()->Handle();
+    const vk::PipelineStageFlags wait_stage = vk::PipelineStageFlagBits::eTransfer;
+    const vk::TimelineSemaphoreSubmitInfo timeline_si = {
+        .waitSemaphoreValueCount = 1,
+        .pWaitSemaphoreValues = &write_tick,
+    };
+    const vk::SubmitInfo submit_info = {
+        .pNext = &timeline_si,
+        .waitSemaphoreCount = 1,
+        .pWaitSemaphores = &timeline,
+        .pWaitDstStageMask = &wait_stage,
+        .commandBufferCount = 1,
+        .pCommandBuffers = &side_cmdbuf,
+    };
+    const auto submit_result = queue.submit(submit_info, side_fence);
+    if (submit_result == vk::Result::eErrorDeviceLost) {
+        instance.ReportDeviceLost("readback submit");
+    }
+    ASSERT_MSG(submit_result != vk::Result::eErrorDeviceLost, "Device lost during readback");
+    if (submit_result != vk::Result::eSuccess) {
+        side_failed = true;
+        return false;
+    }
+    const auto wait_result = device.waitForFences(side_fence, VK_TRUE, ~0ULL);
+    if (wait_result == vk::Result::eErrorDeviceLost) {
+        instance.ReportDeviceLost("readback");
+    }
+    ASSERT_MSG(wait_result == vk::Result::eSuccess, "Readback wait failed: {}",
+               vk::to_string(wait_result));
+    (void)device.resetFences(side_fence);
+    return true;
+}
 
 void BufferCache::InvalidateMemory(VAddr device_addr, u64 size, bool assume_locks) {
     memory_tracker->InvalidateRegion(device_addr, size, [this, device_addr, size, assume_locks] {
@@ -253,6 +358,13 @@ void BufferCache::DownloadMemory(const Buffer* arena, VAddr device_addr, u64 siz
     boost::container::small_vector<vk::BufferCopy, 1> copies;
     u64 total_size_bytes = 0;
     const VAddr arena_base = arena->cpu_addr;
+    // bbport: the submission of the newest GPU write to the downloaded ranges; unknown (0) for a
+    // write whose command is not recorded yet.
+    u64 write_tick = 0;
+    bool open_write = false;
+    for (const auto& [address, bytes] : open_writes) {
+        open_write |= address < device_addr + size && device_addr < address + bytes;
+    }
     memory_tracker->ForEachDownloadRange<false>(device_addr, size, [&](u64 address, u64 size) {
         const auto add_download = [&](VAddr start, VAddr end) {
             const u64 new_offset = start - arena_base;
@@ -269,6 +381,10 @@ void BufferCache::DownloadMemory(const Buffer* arena, VAddr device_addr, u64 siz
         };
         gpu_modified_ranges.ForEachInRange(address, size, add_download);
         gpu_modified_ranges.Subtract(address, size);
+        gpu_write_ticks.ForEachInRange(address, size, [&](VAddr, VAddr, u64 tick) {
+            write_tick = std::max(write_tick, tick);
+        });
+        gpu_write_ticks.Subtract(address, size);
     });
     if (total_size_bytes == 0) {
         return;
@@ -277,8 +393,14 @@ void BufferCache::DownloadMemory(const Buffer* arena, VAddr device_addr, u64 siz
     for (auto& copy : copies) {
         copy.dstOffset += download.offset;
     }
-    runtime.CopyBuffer(arena, download.buffer, copies);
-    scheduler.Finish();
+    // bbport: a write in an earlier submission is copied on the readback queue, which waits for
+    // that submission only; scheduler.Finish waited for all GPU work queued since (~4 ms per
+    // readback in Central Yharnam, several per second).
+    if (open_write || write_tick == 0 || write_tick >= scheduler.CurrentTick() ||
+        !SideDownload(arena, download.buffer, copies, write_tick)) {
+        runtime.CopyBuffer(arena, download.buffer, copies);
+        scheduler.Finish();
+    }
 
     download.buffer->Invalidate(download.offset, download.size);
     for (const auto& copy : copies) {
@@ -422,6 +544,10 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBuffer(VAddr device_addr, u32 s
     }
     if (is_written) {
         gpu_modified_ranges.Add(device_addr, size);
+        // Draws write the same ranges over and over: one open entry per range.
+        if (open_writes.empty() || open_writes.back() != std::pair<VAddr, u64>{device_addr, size}) {
+            open_writes.emplace_back(device_addr, size);
+        }
     }
     return {arena, arena->Offset(device_addr)};
 }
@@ -768,6 +894,10 @@ bool BufferCache::SynchronizeMemoryFromImage(const Buffer* arena, VAddr device_a
     }
     auto& tile_manager = texture_cache.GetTileManager();
     tile_manager.TileImage(image, buffer_copies, arena, arena_offset);
+    // bbport: the image data lands in GPU-modified memory: a readback must see this copy.
+    if (gpu_modified_ranges.Intersects(device_addr, size)) {
+        open_writes.emplace_back(device_addr, size);
+    }
     return true;
 }
 

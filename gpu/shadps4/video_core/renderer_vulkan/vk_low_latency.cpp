@@ -41,6 +41,18 @@ struct State {
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
     VkSemaphore sleep_semaphore = VK_NULL_HANDLE; ///< Reflex: timeline the driver signals
     u64 sleep_value = 0;
+    /// bbport: the Reflex sleep is bounded by the usual frame time (ReflexSleep): its running
+    /// estimate (frame start to frame start, outliers clipped) and the last frame start.
+    double frame_ms = 0.0;
+    std::chrono::steady_clock::time_point last_frame_start{};
+    /// bbport: each submitted frame's GPU work (FrameGpuWork): its timeline semaphore and value.
+    struct GpuWork {
+        u64 id;
+        VkSemaphore semaphore;
+        u64 value;
+    };
+    std::mutex gpu_work_mutex;
+    std::array<GpuWork, 64> gpu_work{};
     VkSwapchainLatencyCreateInfoNV swapchain_info{
         .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_LATENCY_CREATE_INFO_NV,
         .latencyModeEnable = VK_TRUE,
@@ -146,7 +158,7 @@ void AntiLag(VkAntiLagStageAMD stage, u64 id) {
 }
 
 // Reflex: the driver signals the semaphore when the next frame should begin.
-void ReflexSleep() {
+void ReflexSleep(u64 submitted) {
     u64 value = 0;
     {
         std::scoped_lock lock{state.mutex};
@@ -171,7 +183,102 @@ void ReflexSleep() {
         .pSemaphores = &state.sleep_semaphore,
         .pValues = &value,
     };
-    VULKAN_HPP_DEFAULT_DISPATCHER.vkWaitSemaphores(state.device, &wait, 100'000'000);
+    // bbport: also bounded by twice the usual frame time (at least 4 ms). After a hitch the
+    // driver slept 9-35 ms with the game, our GPU thread and the GPU idle (owner logs
+    // 2026-12-07, ~6 slow frames a minute). A frame started early only waits for the GPU later,
+    // as it would without Reflex. BB_REFLEX_CAP=<factor> (0: the driver's sleep only).
+    static const double cap_factor = [] {
+        const char* env = std::getenv("BB_REFLEX_CAP");
+        return env ? std::strtod(env, nullptr) : 2.0;
+    }();
+    u64 timeout_ns = 100'000'000;
+    if (cap_factor > 0.0 && state.frame_ms > 0.0) {
+        timeout_ns = static_cast<u64>(std::clamp(cap_factor * state.frame_ms, 4.0, 100.0) * 1e6);
+    }
+    const auto sleep_start = std::chrono::steady_clock::now();
+    // bbport: the sleep also ends once the GPU has finished the frame the game just submitted:
+    // the GPU then has nothing to run until the game makes the next one, and every further
+    // millisecond of sleep is a millisecond the whole emulator stands still. On the owner's
+    // route the driver went on sleeping 5-15 ms after that (rig 2026-12-07, 10-37 ms sleeps
+    // at a usual 4-5 ms frame). The frame's GPU work is known once our GPU thread has flipped
+    // it (FrameGpuWork); until then the driver's sleep is checked every millisecond.
+    // BB_REFLEX_GPU_WAKE=0: the driver's sleep only (with the bound above).
+    static const bool gpu_wake = [] {
+        const char* env = std::getenv("BB_REFLEX_GPU_WAKE");
+        return !(env && env[0] == '0');
+    }();
+    const auto deadline = sleep_start + std::chrono::nanoseconds(timeout_ns);
+    VkResult result = VK_TIMEOUT;
+    bool gpu_idle = false;
+    while (true) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) {
+            result = VK_TIMEOUT;
+            break;
+        }
+        const u64 left_ns = u64(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(deadline - now).count());
+        if (!gpu_wake) {
+            result = VULKAN_HPP_DEFAULT_DISPATCHER.vkWaitSemaphores(state.device, &wait, left_ns);
+            break;
+        }
+        State::GpuWork work{};
+        {
+            std::scoped_lock lock{state.gpu_work_mutex};
+            const auto& entry = state.gpu_work[submitted % state.gpu_work.size()];
+            if (entry.id == submitted) {
+                work = entry;
+            }
+        }
+        if (!work.semaphore) {
+            const u64 slice_ns = std::min<u64>(left_ns, 1'000'000);
+            result = VULKAN_HPP_DEFAULT_DISPATCHER.vkWaitSemaphores(state.device, &wait, slice_ns);
+            if (result == VK_TIMEOUT && slice_ns < left_ns) {
+                continue;
+            }
+            break;
+        }
+        const std::array<VkSemaphore, 2> semaphores{state.sleep_semaphore, work.semaphore};
+        const std::array<u64, 2> values{value, work.value};
+        const VkSemaphoreWaitInfo any{
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
+            .flags = VK_SEMAPHORE_WAIT_ANY_BIT,
+            .semaphoreCount = 2,
+            .pSemaphores = semaphores.data(),
+            .pValues = values.data(),
+        };
+        result = VULKAN_HPP_DEFAULT_DISPATCHER.vkWaitSemaphores(state.device, &any, left_ns);
+        if (result == VK_SUCCESS) {
+            u64 reached = 0;
+            VULKAN_HPP_DEFAULT_DISPATCHER.vkGetSemaphoreCounterValue(
+                state.device, state.sleep_semaphore, &reached);
+            gpu_idle = reached < value;
+        }
+        break;
+    }
+    const auto sleep_end = std::chrono::steady_clock::now();
+    if (state.last_frame_start != std::chrono::steady_clock::time_point{}) {
+        // Down fast, up slowly and clipped: a hitch hardly moves it.
+        const double interval =
+            std::chrono::duration<double, std::milli>(sleep_end - state.last_frame_start).count();
+        if (state.frame_ms <= 0.0) {
+            state.frame_ms = std::min(interval, 50.0);
+        } else if (interval < state.frame_ms) {
+            state.frame_ms += 0.2 * (interval - state.frame_ms);
+        } else {
+            state.frame_ms += 0.02 * (std::min(interval, 2.0 * state.frame_ms) - state.frame_ms);
+        }
+    }
+    state.last_frame_start = sleep_end;
+    const double slept_ms =
+        std::chrono::duration<double, std::milli>(sleep_end - sleep_start).count();
+    if (state.log && (slept_ms > 4.0 || result == VK_TIMEOUT)) {
+        std::printf("Reflex sleep: %.1f ms%s (usual frame %.1f ms)\n", slept_ms,
+                    gpu_idle                 ? ", ended: the GPU had finished the frame"
+                    : result == VK_TIMEOUT ? ", cut at the bound"
+                                           : "",
+                    state.frame_ms);
+    }
 }
 
 bool Active() {
@@ -415,7 +522,7 @@ void FrameSubmitted() {
     }
     const u64 next = state.frame = frame + 1;
     if (state.mode == Mode::Reflex) {
-        ReflexSleep();
+        ReflexSleep(frame);
         Marker(VK_LATENCY_MARKER_SIMULATION_START_NV, next);
         Marker(VK_LATENCY_MARKER_INPUT_SAMPLE_NV, next);
     } else if (state.mode == Mode::AntiLag) {
@@ -500,6 +607,14 @@ void PresentShown(std::chrono::steady_clock::time_point target) {
     std::scoped_lock lock{state.measure_mutex};
     state.late_wake_max_ms = std::max(state.late_wake_max_ms, late_ms);
     state.late_wakes += late_ms > 0.25;
+}
+
+void FrameGpuWork(u64 id, vk::Semaphore semaphore, u64 value) {
+    if (!id || !semaphore || state.mode != Mode::Reflex) {
+        return;
+    }
+    std::scoped_lock lock{state.gpu_work_mutex};
+    state.gpu_work[id % state.gpu_work.size()] = {id, static_cast<VkSemaphore>(semaphore), value};
 }
 
 u64 RenderSubmitEnd() {

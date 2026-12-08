@@ -6,6 +6,7 @@
 #include "video_core/renderer_vulkan/ui_composition.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -436,8 +437,12 @@ bool TemporalUpscaler::EnsureResources(u32 w, u32 h, u32 ow, u32 oh, bool hdr) {
         return true;
     }
     const auto device = instance.GetDevice();
-    // FSR 4 owns no portable FSR 3 context, but its images can still be in flight.
-    scheduler.Finish();
+    // FSR 4 owns no portable FSR 3 context, but its images can still be in flight. Nothing is
+    // the first time: no full GPU wait then (it waited behind the loading uploads).
+    if (resources_made) {
+        scheduler.Finish();
+    }
+    resources_made = true;
     resources_ready = false;
     if (context) {
         ffxVkPortableUpscaleContextDestroy(context);
@@ -1927,6 +1932,50 @@ void TemporalUpscaler::RunUiOnly(VideoCore::ImageId color_id, VideoCore::ImageId
     done_this_frame = ui_phase = true;
     ui_color = color_id;
     ui_depth = depth_id;
+    PrepareScaled();
+}
+
+// The first world frame after loading made the scaled path's images and the DLSS feature: a
+// 126 ms frame on an RTX 5080, about 40 ms of it in nvngx_dlss making the feature and 22 ms
+// waiting for the GPU before making the images. A menu or loading screen frame makes them
+// instead, once, at the size the first world frame asks for: the game's viewport, which is
+// BB_RENDER_RES with the width rounded up to 4 (1706x960 scene, 1708x960 viewport) until a camera
+// reports it. If the game asks for another size, that frame makes them again as before.
+void TemporalUpscaler::PrepareScaled() {
+    if (scaled_prepared || !Scaled() || !Active() || failed ||
+        BbSettings::Get().upscaler == BbSettings::UpscalerTaa) {
+        return;
+    }
+    scaled_prepared = true;
+    auto [w, h] = camera_motion.RenderSize();
+    if (w == 0 || h == 0) {
+        w = scaled_session ? (render_width + 3) & ~3u : render_width;
+        h = render_height;
+    }
+    const u32 ow = target_width, oh = target_height;
+    if (w == 0 || h == 0 || w > ow || h > oh) {
+        return;
+    }
+    const auto start = std::chrono::steady_clock::now();
+    if (!EnsureResources(w, h, ow, oh, false)) {
+        return;
+    }
+    const char* made = "";
+    if (UseDlss()) {
+        Dlss* dlss = Dlss::Get();
+        const Dlss::FeatureDesc desc{w, h, ow, oh, Dlss::QualityForScale(float(ow) / float(w)),
+                                     false};
+        if (!dlss->HasFeature(desc)) {
+            scheduler.WaitSubmitted();
+            dlss->ReleaseFeature();
+            made = dlss->CreateFeature(scheduler.CommandBuffer(), desc)
+                ? " and DLSS feature" : " (DLSS feature failed; the first world frame retries)";
+        }
+    }
+    std::printf("Upscaler: %ux%u -> %ux%u images%s made ahead on a menu frame in %.1f ms\n", w,
+                h, ow, oh, made,
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
+                    .count());
 }
 
 void TemporalUpscaler::ShowScaledMotion(vk::CommandBuffer cmdbuf, u32 render_width, u32 render_height) {

@@ -3,6 +3,7 @@
 
 #include "bbport_toggles.h"
 #include <algorithm>
+#include <chrono>
 #include <bit>
 #include <cstdio>
 #include <cstdlib>
@@ -35,6 +36,28 @@ constexpr u64 PREWARM_BLOCKS = 8;
 constexpr u64 LARGE_MIN_GRANULARITY = 64_KB;
 constexpr u64 BLOCK_SIZE = 16_MB;
 
+// bbport: the largest device-local and host heaps and whether the card is a discrete one.
+struct HeapSizes {
+    u64 vram = 0;
+    u64 host = 0;
+    bool discrete = false;
+};
+
+HeapSizes FindHeapSizes(const Instance& instance) {
+    HeapSizes sizes{};
+    const VkPhysicalDeviceMemoryProperties* props = nullptr;
+    vmaGetMemoryProperties(instance.GetAllocator(), &props);
+    for (u32 i = 0; i < props->memoryHeapCount; ++i) {
+        const VkMemoryHeap& heap = props->memoryHeaps[i];
+        u64& size = heap.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT ? sizes.vram : sizes.host;
+        size = std::max<u64>(size, heap.size);
+    }
+    const VkPhysicalDeviceProperties* device = nullptr;
+    vmaGetPhysicalDeviceProperties(instance.GetAllocator(), &device);
+    sizes.discrete = device->deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+    return sizes;
+}
+
 u64 RoundAllocationSize(u64 size) {
     const u64 step = std::max(std::bit_floor(size) / 4, LARGE_MIN_GRANULARITY);
     return Common::AlignUp(size, step);
@@ -46,12 +69,35 @@ StagingBufferPool::StagingBufferPool(const Instance& instance_, Scheduler& sched
     : instance{instance_}, scheduler{scheduler_} {
     const char* env = std::getenv("BB_STAGING_KEEP_MB");
     keep_blocks = (env ? std::strtoull(env, nullptr, 10) : 512) * 1_MB / BLOCK_SIZE;
-    // bbport: the VRAM ring (scratch for detiling and copies) keeps far less: blocks kept for a
-    // burst of uploads at an area load stayed in VRAM for good (~300 MiB on the test route).
+    // bbport: the VRAM ring (scratch for detiling and copies) keeps 512 MiB on discrete cards
+    // with video memory to spare (256 MiB from 7 GiB), made at startup: blocks made while the
+    // game runs wait for the driver, 5-12 ms per 16 MiB block on the owner's PC (RTX 5080,
+    // 2026-12-07), 31-36 ms of single frames after an area load and of a frame mid-play after
+    // the ring had shrunk while idle. Small GPUs (integrated, or under 7 GiB: Instance::IsSmallGpu)
+    // keep the earlier rings: 32 MiB kept and made when needed, blocks freed after 600 frames
+    // unused, 128 MiB of upload ring at startup.
+    const HeapSizes heaps = FindHeapSizes(instance);
+    const bool small_gpu = instance.IsSmallGpu();
+    const u64 vram_default_mb = small_gpu ? 32 : heaps.vram >= 12_GB ? 512 : 256;
     const char* vram_env = std::getenv("BB_STAGING_KEEP_VRAM_MB");
-    keep_vram_blocks = (vram_env ? std::strtoull(vram_env, nullptr, 10) : 32) * 1_MB / BLOCK_SIZE;
+    keep_vram_blocks =
+        (vram_env ? std::strtoull(vram_env, nullptr, 10) : vram_default_mb) * 1_MB / BLOCK_SIZE;
+    // bbport: and its other blocks stay until unused for 30 s (BB_STAGING_VRAM_IDLE_S), not 600
+    // frames: at 200 FPS that was 3 s, and each texture burst while walking through an area
+    // allocated its scratch again (owner save, Cathedral Ward: 176 MiB in 11 blocks, 5.5 ms on
+    // the GPU thread; 448 MiB, 16 ms at an area load).
+    if (small_gpu) {
+        vram_idle = std::chrono::seconds{0};
+    }
+    if (const char* idle_env = std::getenv("BB_STAGING_VRAM_IDLE_S")) {
+        vram_idle = std::chrono::seconds{std::strtoull(idle_env, nullptr, 10)};
+    }
+    // bbport: with 8 GiB of host heap or more (16 GB of RAM) the whole kept upload ring is made
+    // and populated at startup (host blocks made mid-play cost the owner's PC 12 ms per 96 MiB).
+    const u64 host_blocks =
+        !small_gpu && heaps.host >= 8_GB ? std::max(keep_blocks, PREWARM_BLOCKS) : PREWARM_BLOCKS;
     Ring& ring = rings[u32(MemoryType::HostUncached)];
-    for (u64 i = 0; i < PREWARM_BLOCKS; ++i) {
+    for (u64 i = 0; i < host_blocks; ++i) {
         auto& block = ring.blocks.emplace_back(Block{
             .buffer = std::make_unique<VideoCore::StreamBuffer>(
                 instance, scheduler, MemoryType::HostUncached, BLOCK_SIZE),
@@ -61,6 +107,19 @@ StagingBufferPool::StagingBufferPool(const Instance& instance_, Scheduler& sched
             std::memset(block.buffer->mapped_data.data(), 0, block.buffer->mapped_data.size());
         }
     }
+    Ring& vram_ring = rings[u32(MemoryType::DeviceLocal)];
+    const u64 vram_blocks = small_gpu ? 0 : keep_vram_blocks;
+    for (u64 i = 0; i < vram_blocks; ++i) {
+        vram_ring.blocks.emplace_back(Block{
+            .buffer = std::make_unique<VideoCore::StreamBuffer>(
+                instance, scheduler, MemoryType::DeviceLocal, BLOCK_SIZE),
+            .last_used_frame = frame,
+        });
+    }
+    std::printf("Staging: %llu MiB upload ring and %llu MiB VRAM ring made at startup "
+                "(BB_STAGING_KEEP_MB, BB_STAGING_KEEP_VRAM_MB)\n",
+                (unsigned long long)(host_blocks * BLOCK_SIZE >> 20),
+                (unsigned long long)(vram_blocks * BLOCK_SIZE >> 20));
 }
 
 StagingBufferPool::~StagingBufferPool() = default;
@@ -172,10 +231,22 @@ void StagingBufferPool::FreeDeferred(const StagingBufferRef& ref) {
 
 void StagingBufferPool::TickFrame() {
     ++frame;
+    const auto now = std::chrono::steady_clock::now();
+    if (frame_marks.empty() || now - frame_marks.back().second >= std::chrono::seconds{1}) {
+        frame_marks.emplace_back(frame, now);
+    }
+    while (frame_marks.size() > 1 && now - frame_marks[1].second >= vram_idle) {
+        frame_marks.pop_front();
+    }
+    // The frames since the oldest mark that is vram_idle old; none yet: nothing is idle enough.
+    const u64 vram_idle_frames =
+        now - frame_marks.front().second >= vram_idle
+            ? std::max<u64>(VRAM_RING_IDLE_FRAMES, frame - frame_marks.front().first)
+            : ~u64{0};
     for (u32 type = 0; type < rings.size(); ++type) {
         const bool vram = type == u32(MemoryType::DeviceLocal);
         TrimRing(rings[type], vram ? keep_vram_blocks : keep_blocks,
-                 vram ? VRAM_RING_IDLE_FRAMES : RING_IDLE_FRAMES);
+                 vram ? vram_idle_frames : RING_IDLE_FRAMES);
     }
     for (auto& cache : large_caches) {
         TrimLarge(cache);

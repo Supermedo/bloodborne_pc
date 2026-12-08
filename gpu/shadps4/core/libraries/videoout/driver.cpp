@@ -9,6 +9,8 @@
 #include <time.h>
 #ifndef _WIN32
 #include <sys/resource.h>
+#else
+#include <windows.h>
 #endif
 #include "common/assert.h"
 #include "bbport_hang.h"
@@ -521,6 +523,54 @@ void VideoOutDriver::Flip(const Request& req) {
                         BbStats::tick_wait_ns.exchange(0) / (window * 1e7),
                         frames ? double(BbStats::reduced_draws.exchange(0)) / frames : 0.0,
                         frames ? double(BbStats::scene_draws.exchange(0)) / frames : 0.0);
+            // GPU tick waits by caller (Scheduler::Wait): those over 0.2% of the window.
+            {
+                struct Seen {
+                    const BbStats::WaitSite* site;
+                    u64 ns, calls;
+                };
+                std::vector<Seen> seen;
+                for (auto& site : BbStats::wait_sites) {
+                    const u64 key = site.key.load(std::memory_order_acquire);
+                    if (key == 0 || key == ~0ull) {
+                        continue;
+                    }
+                    const u64 ns = site.ns.exchange(0), calls = site.calls.exchange(0);
+                    if (ns > window * 2e6) {
+                        seen.push_back({&site, ns, calls});
+                    }
+                }
+                std::sort(seen.begin(), seen.end(),
+                          [](const Seen& a, const Seen& b) { return a.ns > b.ns; });
+                if (!seen.empty()) {
+                    std::printf("GPU tick waits by caller:");
+                    for (std::size_t i = 0; i < seen.size() && i < 8; ++i) {
+                        const char* file = seen[i].site->file;
+                        for (const char* p = file; *p; ++p) {
+                            if (*p == '/' || *p == '\\') {
+                                file = p + 1;
+                            }
+                        }
+                        const u32 tid = seen[i].site->thread.load();
+                        char name[64] = "";
+#ifdef _WIN32
+                        if (HANDLE thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, tid)) {
+                            PWSTR description = nullptr;
+                            if (SUCCEEDED(GetThreadDescription(thread, &description)) && description) {
+                                WideCharToMultiByte(CP_UTF8, 0, description, -1, name, sizeof(name),
+                                                    nullptr, nullptr);
+                                LocalFree(description);
+                            }
+                            CloseHandle(thread);
+                        }
+#endif
+                        std::printf(" %s:%u (%s %u) %.1f%% %.0f/s;", file, seen[i].site->line,
+                                    name[0] ? name : "thread", tid, seen[i].ns / (window * 1e7),
+                                    seen[i].calls / window);
+                    }
+                    std::printf("\n");
+                }
+            }
             // Frame pacing: spread of the guest flip intervals (judder that the mean hides).
             if (intervals.size() > 2) {
                 std::vector<double> sorted = intervals;
@@ -655,6 +705,8 @@ void VideoOutDriver::SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_
     // bbport: the game frame this flip shows, for the latency markers (vk_low_latency.h).
     if (frame) {
         frame->latency_id = is_eop && index != -1 ? Vulkan::LowLatency::RenderSubmitEnd() : 0;
+        Vulkan::LowLatency::FrameGpuWork(frame->latency_id, frame->ready_semaphore,
+                                         frame->ready_tick);
     }
 
     {

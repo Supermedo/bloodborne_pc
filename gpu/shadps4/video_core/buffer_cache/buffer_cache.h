@@ -6,6 +6,8 @@
 #include "bbport_copy.h"
 
 #include <deque>
+#include <mutex>
+#include <span>
 #include <optional>
 #include <unordered_map>
 #include <utility>
@@ -111,6 +113,11 @@ public:
                                                              bool is_written,
                                                              bool is_texel_buffer = false);
 
+    /// bbport: the draw, dispatch or copy that wrote the ranges ObtainBuffer handed out for
+    /// writing has been recorded: they are stamped with the submission that carries it, so a
+    /// readback can wait for that submission alone (DownloadMemory).
+    void CloseGpuWrites();
+
     /// Attempts to obtain a buffer without modifying the cache contents.
     [[nodiscard]] std::pair<const Buffer*, u64> ObtainBufferForImage(VAddr device_addr, u32 size);
 
@@ -215,6 +222,12 @@ private:
 
     void DownloadMemory(const Buffer* arena, VAddr device_addr, u64 size);
 
+    /// bbport: copies GPU-written memory into a download on the readback queue, waiting for
+    /// the submission of the last write only; false when it cannot (the caller then copies on
+    /// the main queue and waits for all GPU work).
+    bool SideDownload(const Buffer* arena, const Buffer* download,
+                      std::span<const vk::BufferCopy> copies, u64 write_tick);
+
     bool SynchronizeMemory(const Buffer* arena, VAddr device_addr, u32 size, bool is_written,
                            bool is_texel_buffer);
 
@@ -247,6 +260,16 @@ private:
     Buffer gds_buffer;
     std::unique_ptr<Buffer> null_index_buffer;
     RangeSet gpu_modified_ranges;
+    /// bbport: submission tick of the last GPU write of each GPU-modified range, and the ranges
+    /// handed out for writing whose command is not recorded yet (CloseGpuWrites).
+    RangeMap<u64> gpu_write_ticks;
+    std::vector<std::pair<VAddr, u64>> open_writes;
+    /// bbport: readback queue resources (SideDownload), made on first use.
+    std::mutex side_mutex;
+    vk::CommandPool side_pool;
+    vk::CommandBuffer side_cmdbuf;
+    vk::Fence side_fence;
+    bool side_failed = false;
 
     std::unique_ptr<FaultManager> fault_manager;
     std::unique_ptr<Buffer> bda_pagetable_buffer;

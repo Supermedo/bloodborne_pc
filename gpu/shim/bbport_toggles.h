@@ -176,4 +176,44 @@ inline std::atomic<std::uint64_t> gpu_signal_faults{0};
 /// Protection changes: calls and pages, those removing write access (TLB shootdowns) apart.
 inline std::atomic<std::uint64_t> protect_calls{0}, protect_pages{0}, protect_revoke_calls{0},
     protect_revoke_pages{0};
+/// GPU tick waits by caller (BB_FRAME_STATS): the file and line that waited, its function, the
+/// waiting thread, time and calls since the last report.
+struct WaitSite {
+    std::atomic<std::uint64_t> key{0};
+    const char* file = nullptr;
+    const char* function = nullptr;
+    std::uint32_t line = 0;
+    std::atomic<std::uint32_t> thread{0};
+    std::atomic<std::uint64_t> ns{0}, calls{0};
+};
+inline WaitSite wait_sites[64];
+inline void NoteWaitSite(const char* file, const char* function, std::uint32_t line,
+                         std::uint32_t thread, std::uint64_t ns) {
+    const std::uint64_t key = (reinterpret_cast<std::uintptr_t>(file) << 16) ^ line ^ 1;
+    const std::uint32_t first = static_cast<std::uint32_t>((key * 0x9E3779B97F4A7C15ull) >> 58);
+    for (std::uint32_t probe = 0; probe < 64; ++probe) {
+        WaitSite& site = wait_sites[(first + probe) & 63];
+        std::uint64_t seen = site.key.load(std::memory_order_acquire);
+        if (seen == 0) {
+            // Claimed with a placeholder first, so readers never see a key without its names.
+            if (!site.key.compare_exchange_strong(seen, ~0ull, std::memory_order_acq_rel)) {
+                if (seen != key) {
+                    continue;
+                }
+            } else {
+                site.file = file;
+                site.function = function;
+                site.line = line;
+                site.key.store(key, std::memory_order_release);
+                seen = key;
+            }
+        }
+        if (seen == key) {
+            site.thread.store(thread, std::memory_order_relaxed);
+            site.ns.fetch_add(ns, std::memory_order_relaxed);
+            site.calls.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+    }
+}
 } // namespace BbStats

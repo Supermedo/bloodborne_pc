@@ -107,6 +107,12 @@ public:
         return present_queue;
     }
 
+    /// bbport: a second queue of the graphics family for buffer readbacks (BufferCache), or
+    /// null where the family has no spare queue (BB_READBACK_QUEUE=0: none).
+    vk::Queue GetReadbackQueue() const {
+        return readback_queue;
+    }
+
     TracyVkCtx GetProfilerContext() const {
         return profiler_context;
     }
@@ -418,6 +424,23 @@ public:
         return properties.deviceType == vk::PhysicalDeviceType::eIntegratedGpu;
     }
 
+    /// bbport: not a discrete card, or one with under 7 GiB of video memory (4 and 6 GB cards,
+    /// the launcher's low-VRAM profile). Staging and upload changes made for bigger cards keep
+    /// their earlier behaviour on these.
+    bool IsSmallGpu() const {
+        if (properties.deviceType != vk::PhysicalDeviceType::eDiscreteGpu) {
+            return true;
+        }
+        u64 vram = 0;
+        for (u32 i = 0; i < memory_properties.memoryHeapCount; ++i) {
+            const auto& heap = memory_properties.memoryHeaps[i];
+            if ((heap.flags & vk::MemoryHeapFlagBits::eDeviceLocal) && heap.size > vram) {
+                vram = heap.size;
+            }
+        }
+        return vram < (7ull << 30);
+    }
+
     /// Returns the pipeline cache unique identifier
     const auto GetPipelineCacheUUID() const {
         return properties.pipelineCacheUUID;
@@ -615,6 +638,8 @@ private:
     VmaAllocator allocator{};
     vk::Queue present_queue;
     vk::Queue graphics_queue;
+    vk::Queue readback_queue;
+    u32 readback_queue_index = 0;
     std::vector<vk::PhysicalDevice> physical_devices;
     std::vector<std::string> available_extensions;
     std::unordered_map<vk::Format, vk::FormatProperties3> format_properties;

@@ -195,9 +195,10 @@ vk::Pipeline TileManager::GetTilingPipeline(const ImageInfo& info, bool is_tiler
 
 void TileManager::RecordTilingDispatch(vk::Pipeline pipeline, const vk::DescriptorBufferInfo& tiled,
                                        const vk::DescriptorBufferInfo& linear,
-                                       const vk::DescriptorBufferInfo& params, u32 dim_x) {
-    scheduler.Record([pipeline, layout = *pl_layout, tiled, linear, params,
-                      dim_x](vk::CommandBuffer cmdbuf) {
+                                       const vk::DescriptorBufferInfo& params, u32 dim_x,
+                                       bool front) {
+    auto record = [pipeline, layout = *pl_layout, tiled, linear, params,
+                   dim_x](vk::CommandBuffer cmdbuf) {
         cmdbuf.bindPipeline(vk::PipelineBindPoint::eCompute, pipeline);
         const std::array<vk::WriteDescriptorSet, 3> set_writes = {{
             {
@@ -221,11 +222,17 @@ void TileManager::RecordTilingDispatch(vk::Pipeline pipeline, const vk::Descript
         }};
         cmdbuf.pushDescriptorSetKHR(vk::PipelineBindPoint::eCompute, layout, 0, set_writes);
         cmdbuf.dispatch(dim_x, 1, 1);
-    });
+    };
+    if (front) {
+        scheduler.RecordFrontCompute(std::move(record));
+    } else {
+        scheduler.Record(std::move(record));
+    }
 }
 
 std::pair<const Buffer*, u64> TileManager::DetileImage(const VideoCore::Buffer* in_buffer,
-                                                       u64 in_offset, const ImageInfo& info) {
+                                                       u64 in_offset, const ImageInfo& info,
+                                                       bool front) {
     if (!info.props.is_tiled) {
         return {in_buffer, in_offset};
     }
@@ -251,14 +258,31 @@ std::pair<const Buffer*, u64> TileManager::DetileImage(const VideoCore::Buffer* 
 
     const auto staging = runtime.GetStagingPool().Request(info.guest_size, MemoryType::DeviceLocal);
 
-    scheduler.EndRendering();
-    runtime.FlushBarriers();
+    if (!front) {
+        scheduler.EndRendering();
+        runtime.FlushBarriers();
+    }
 
-    const vk::DescriptorBufferInfo tiled_buffer_info{
+    vk::DescriptorBufferInfo tiled_buffer_info{
         .buffer = in_buffer->Handle(),
         .offset = in_offset,
         .range = info.guest_size,
     };
+    // bbport: a front upload's tiled data goes to VRAM in one sequential copy first: the detile
+    // shader read it from host memory in a scattered pattern, ~3x slower over the bus (owner PC,
+    // first frame after a load: 76-83 ms -> 67-75 ms).
+    if (front) {
+        const auto vram_in =
+            runtime.GetStagingPool().Request(info.guest_size, MemoryType::DeviceLocal);
+        scheduler.RecordFrontStaging([src = in_buffer->Handle(), src_offset = in_offset,
+                                      dst = vram_in.buffer->Handle(), dst_offset = vram_in.offset,
+                                      size = info.guest_size](vk::CommandBuffer cmdbuf) {
+            const vk::BufferCopy copy{.srcOffset = src_offset, .dstOffset = dst_offset, .size = size};
+            cmdbuf.copyBuffer(src, dst, 1, &copy);
+        });
+        tiled_buffer_info.buffer = vram_in.buffer->Handle();
+        tiled_buffer_info.offset = vram_in.offset;
+    }
     const vk::DescriptorBufferInfo linear_buffer_info{
         .buffer = staging.buffer->Handle(),
         .offset = staging.offset,
@@ -267,11 +291,13 @@ std::pair<const Buffer*, u64> TileManager::DetileImage(const VideoCore::Buffer* 
     const auto dim_x = static_cast<u32>((info.guest_size / (info.num_bits / 8)) / 64);
     // bbport: recorded with copies of the descriptor infos (threaded recording).
     RecordTilingDispatch(GetTilingPipeline(info, false), tiled_buffer_info, linear_buffer_info,
-                         params_buffer_info, dim_x);
+                         params_buffer_info, dim_x, front);
 
-    runtime.AccessBuffer(staging.buffer, staging.offset, info.guest_size,
-                         vk::PipelineStageFlagBits2::eComputeShader,
-                         vk::AccessFlagBits2::eShaderWrite);
+    if (!front) {
+        runtime.AccessBuffer(staging.buffer, staging.offset, info.guest_size,
+                             vk::PipelineStageFlagBits2::eComputeShader,
+                             vk::AccessFlagBits2::eShaderWrite);
+    }
 
     return {staging.buffer, staging.offset};
 }

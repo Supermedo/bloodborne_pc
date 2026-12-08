@@ -155,6 +155,9 @@ private:
     void RunScaled();
     void ShowScaledMotion(vk::CommandBuffer cmdbuf, u32 render_width, u32 render_height);
     void RunUiOnly(VideoCore::ImageId color, VideoCore::ImageId depth);
+    /// Makes the scaled path's images and DLSS feature on a menu or loading screen frame, once,
+    /// ahead of the first world frame.
+    void PrepareScaled();
     void EnsureUiResources(u32 width, u32 height, vk::Format color, vk::Format depth);
     void PrepareUiDepth(VideoCore::ImageId depth);
     /// Render size below the scaled-preset output size (the resolution patch is on).
@@ -278,6 +281,8 @@ private:
     bool resources_ready = false; ///< images below match width/height/out size
     bool resources_fsr4 = false;  ///< made for FSR 4 (no FSR 3 context)
     bool resources_taa = false;
+    bool resources_made = false; ///< images or an FSR 3 context were made (may be in flight)
+    bool scaled_prepared = false; ///< PrepareScaled ran
     std::unique_ptr<Fsr4Upscaler> fsr4;
     bool fsr4_failed = false;
     bool dlss_failed = false;

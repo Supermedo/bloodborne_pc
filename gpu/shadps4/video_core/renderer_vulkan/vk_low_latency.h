@@ -65,6 +65,9 @@ bool Initialized();
 void VblanksPerFlip(u32 vblanks);
 /// GPU thread, at the flip of a submitted frame: the frame's id (0 for other flips).
 u64 RenderSubmitEnd();
+/// GPU thread, after the flip's submission: the timeline value the frame's GPU work signals.
+/// A Reflex sleep ends once the GPU has finished the frame before it (nothing left to run).
+void FrameGpuWork(u64 id, vk::Semaphore semaphore, u64 value);
 /// Presenter, around the present of a game frame (id 0: not a game frame, nothing is done).
 void PresentStart(u64 id);
 void PresentEnd(u64 id);

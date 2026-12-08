@@ -6,8 +6,10 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 #include <thread>
 
+#include "common/hash.h"
 #include "common/serdes.h"
 #include "core/emulator_settings.h"
 #include "shader_recompiler/frontend/fetch_shader.h"
@@ -136,9 +138,12 @@ bool LoadShaderMeta(Serialization::Archive& ar, Shader::Info& info,
     spec.Deserialize(ar);
     info.Deserialize(ar);
 
-    // Motion vertex shaders embed session-local buffer device addresses. They must be
-    // recompiled for the current allocation, never loaded from a previous process.
-    if (info.hw_stage == Shader::HwStage::Vertex && spec.runtime_info.hw.vs.motion_vectors) {
+    // bbport: motion vertex shaders used to embed the session's buffer addresses and were
+    // never loaded. They now read them from specialization constants given when the pipeline
+    // is made, so they load like any other; only after the motion buffers exist (WarmUpMotion),
+    // and only into a pipeline whose key asks for motion (LoadGraphicsPipeline).
+    if (info.hw_stage == Shader::HwStage::Vertex && spec.runtime_info.hw.vs.motion_vectors &&
+        Shader::MotionVectors::positions_address == 0) {
         return false;
     }
 
@@ -288,7 +293,9 @@ bool PipelineCache::LoadGraphicsPipeline(Serialization::Archive& ar) {
     // 8-attachment motion key with plain shaders. The AMD driver refused some of these
     // (ErrorUnknown: the startup crash), and the ones it accepted were registered under the
     // motion key without motion output. Built at first use instead, like the vertex shaders.
-    if (sel.graphics_key.motion_vectors) {
+    // Now (spec constants, see LoadShaderMeta) they are preloaded in a second pass once the
+    // motion buffers exist (WarmUpMotion), and every stage must agree with the key (below).
+    if (sel.graphics_key.motion_vectors && !motion_pass) {
         return false;
     }
 
@@ -311,6 +318,14 @@ bool PipelineCache::LoadGraphicsPipeline(Serialization::Archive& ar) {
         Serialization::Archive meta_ar{std::move(meta_blob)};
 
         if (!LoadPipelineStage(meta_ar, stage_idx)) {
+            return false;
+        }
+        // bbport: a motion key only with motion shaders, a plain key only with plain ones (a
+        // cached permutation index can name another permutation than the one the key had).
+        const auto& rt = sel.runtime_infos[stage_idx];
+        const bool want = sel.graphics_key.motion_vectors != 0;
+        if ((rt.hw_stage == Shader::HwStage::Vertex && rt.hw.vs.motion_vectors != want) ||
+            (rt.hw_stage == Shader::HwStage::Fragment && rt.hw.fs.motion_vectors != want)) {
             return false;
         }
     }
@@ -479,6 +494,7 @@ void PipelineCache::WarmUp() {
     Storage::DataBase::Instance().ForEachBlob(
         Storage::BlobType::PipelineKey, [&](std::vector<u8>&& data) {
             ++num_total_pipelines;
+            std::vector<u8> blob = data; // kept if the key is left for WarmUpMotion
 
             Serialization::Archive ar{std::move(data)};
             Serialization::Reader pldata{ar};
@@ -505,6 +521,9 @@ void PipelineCache::WarmUp() {
 
                 if (result) {
                     ++num_pipelines;
+                } else if (!is_compute && sel.graphics_key.motion_vectors) {
+                    // Left at the key (LoadGraphicsPipeline): read again in WarmUpMotion.
+                    deferred_motion.push_back(std::move(blob));
                 }
             } catch (const std::exception&) {
                 sel.infos.fill(nullptr);
@@ -521,14 +540,148 @@ void PipelineCache::WarmUp() {
                     .count());
 
     LOG_INFO(Render, "Preloaded {} pipelines", num_pipelines);
-    std::printf("Pipeline cache: %u of %u pipelines preloaded (shader build %s)\n", num_pipelines,
-                num_total_pipelines, BB_SHADER_BUILD);
-    if (num_total_pipelines > num_pipelines) {
+    std::printf("Pipeline cache: %u of %u pipelines preloaded (shader build %s)%s\n",
+                num_pipelines, num_total_pipelines, BB_SHADER_BUILD,
+                deferred_motion.empty() ? "" : fmt::format("; {} motion pipelines follow",
+                                                           deferred_motion.size()).c_str());
+    if (num_total_pipelines > num_pipelines + deferred_motion.size()) {
         LOG_WARNING(Render, "{} stale pipelines were found. Consider re-generating the cache",
-                    num_total_pipelines - num_pipelines);
+                    num_total_pipelines - num_pipelines - deferred_motion.size());
     }
 
-    Storage::DataBase::Instance().FinishPreload();
+    // The motion keys are read in WarmUpMotion, from this preload state.
+    preload_open = true;
+}
+
+void PipelineCache::WarmUpMotion() {
+    if (!Storage::DataBase::Instance().IsOpened()) {
+        return;
+    }
+    auto deferred = std::move(deferred_motion);
+    deferred_motion = {};
+    // The BDA and SSBO variants differ in their SPIR-V and pipeline layout: preloaded only into
+    // a session that uses the path the cache's motion shaders were made for (saved below).
+    const std::string path = Shader::MotionVectors::positions_address == 0 ? ""
+                             : Shader::MotionVectors::storage_buffers   ? "ssbo"
+                                                                        : "bda";
+    std::vector<u8> cached_path_data;
+    Storage::DataBase::Instance().Load(Storage::BlobType::ShaderProfile, "motion",
+                                       cached_path_data);
+    const std::string cached_path(cached_path_data.begin(), cached_path_data.end());
+
+    const bool motion_ok = !path.empty() && path == cached_path;
+    if (preload_open && !deferred.empty() && motion_ok) {
+        const auto start = std::chrono::steady_clock::now();
+        std::vector<PreloadJob> jobs;
+        preload_jobs = &jobs;
+        motion_pass = true;
+        u32 loaded = 0;
+        for (auto& data : deferred) {
+            Serialization::Archive ar{std::move(data)};
+            Serialization::Reader pldata{ar};
+            try {
+                u32 version{};
+                pldata.Read(version);
+                u32 is_compute{};
+                pldata.Read(is_compute);
+                if (LoadGraphicsPipeline(ar)) {
+                    ++loaded;
+                }
+            } catch (const std::exception&) {
+                sel.infos.fill(nullptr);
+                sel.modules.fill(nullptr);
+                sel.fetch_shader.reset();
+            }
+        }
+        motion_pass = false;
+        preload_jobs = nullptr;
+        loaded -= BuildPreloaded(jobs);
+        driver_cache_changes += loaded;
+        std::printf("Pipeline cache: %u of %zu motion pipelines preloaded in %.1f s\n", loaded,
+                    deferred.size(),
+                    std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+                        .count());
+    } else if (!deferred.empty()) {
+        std::printf("Pipeline cache: %zu motion pipelines left out (%s)\n", deferred.size(),
+                    path.empty() ? "object motion is off" : "made for another motion path");
+    }
+    if (preload_open) {
+        const auto start = std::chrono::steady_clock::now();
+        if (const u32 filled = FillPermutations(motion_ok)) {
+            std::printf("Pipeline cache: %u more shader permutations loaded in %.2f s\n", filled,
+                        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+                            .count());
+        }
+        preload_open = false;
+        Storage::DataBase::Instance().FinishPreload();
+    }
+    if (!path.empty() && path != cached_path) {
+        Storage::DataBase::Instance().Save(Storage::BlobType::ShaderProfile, "motion",
+                                           std::vector<u8>(path.begin(), path.end()));
+    }
+}
+
+// bbport: the preload loads a program's permutations only through the pipelines that use them.
+// A motion-capable draw first makes the ordinary variant of its stages to inspect their
+// resources and then draws with the motion variant: no pipeline uses the ordinary one, so it
+// was never loaded, and every session translated it again at the first such draw (owner save,
+// Cathedral Ward: 58 shaders, ~80 ms in the frame after the load) and stored it under yet
+// another index. Here every cached permutation of a loaded program is taken in: the indices
+// left empty and those past the last one used.
+u32 PipelineCache::FillPermutations(bool motion) {
+    u32 filled = 0;
+    for (auto& [hash, program] : program_cache) {
+        if (!program) {
+            continue;
+        }
+        for (size_t idx = 0;; ++idx) {
+            if (idx < program->modules.size() && program->modules[idx].module) {
+                continue;
+            }
+            std::vector<u8> meta_blob;
+            Storage::DataBase::Instance().Load(Storage::BlobType::ShaderMeta,
+                                               fmt::format("{:#018x}", HashCombine(hash, idx)),
+                                               meta_blob);
+            if (meta_blob.empty()) {
+                if (idx >= program->modules.size()) {
+                    break;
+                }
+                continue;
+            }
+            try {
+                Serialization::Archive ar{std::move(meta_blob)};
+                Shader::Info info{};
+                std::optional<Shader::Gcn::FetchShaderData> fetch;
+                Shader::StageSpecialization spec{};
+                size_t perm_idx{};
+                if (!LoadShaderMeta(ar, info, fetch, spec, perm_idx) || perm_idx != idx ||
+                    info.pgm_hash != program->info.pgm_hash) {
+                    continue;
+                }
+                const auto& rt = spec.runtime_info;
+                if (!motion && ((rt.hw_stage == Shader::HwStage::Vertex && rt.hw.vs.motion_vectors) ||
+                                (rt.hw_stage == Shader::HwStage::Fragment && rt.hw.fs.motion_vectors))) {
+                    continue;
+                }
+                spec.info = &program->info;
+                if (std::ranges::find(program->modules, spec, &Program::Module::spec) !=
+                    program->modules.end()) {
+                    continue; // already loaded under another index
+                }
+                std::vector<u32> spv;
+                Storage::DataBase::Instance().Load(
+                    Storage::BlobType::ShaderBinary,
+                    Serialization::ShaderBinaryName(program->info.pgm_hash, idx), spv);
+                if (spv.empty()) {
+                    continue;
+                }
+                program->InsertPermut(CompileSPV(spv, instance.GetDevice()), std::move(spec), idx);
+                ++filled;
+            } catch (const std::exception&) {
+            }
+        }
+    }
+    return filled;
 }
 
 // The pipelines only use the device while they are built for the preload (no guest memory, no

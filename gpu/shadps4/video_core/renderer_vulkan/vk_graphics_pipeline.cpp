@@ -291,6 +291,22 @@ void GraphicsPipeline::Build(vk::PipelineCache pipeline_cache, const Serializati
         .pDynamicStates = dynamic_states.data(),
     };
 
+    // bbport: the motion buffers' addresses for the BDA motion vertex shaders (their
+    // specialization constants, MotionVectors::ParamsSpecId).
+    const std::array<u64, 2> motion_addresses{Shader::MotionVectors::params_address,
+                                              Shader::MotionVectors::positions_address};
+    const std::array<vk::SpecializationMapEntry, 2> motion_entries{{
+        {Shader::MotionVectors::ParamsSpecId, 0, sizeof(u64)},
+        {Shader::MotionVectors::PositionsSpecId, sizeof(u64), sizeof(u64)},
+    }};
+    const vk::SpecializationInfo motion_spec{
+        .mapEntryCount = u32(motion_entries.size()),
+        .pMapEntries = motion_entries.data(),
+        .dataSize = sizeof(motion_addresses),
+        .pData = motion_addresses.data(),
+    };
+    const bool motion_bda = key.motion_vectors && !Shader::MotionVectors::storage_buffers;
+
     boost::container::static_vector<vk::PipelineShaderStageCreateInfo, MaxShaderStages>
         shader_stages;
     auto stage = u32(Shader::SwStage::Vertex);
@@ -299,6 +315,7 @@ void GraphicsPipeline::Build(vk::PipelineCache pipeline_cache, const Serializati
             .stage = vk::ShaderStageFlagBits::eVertex,
             .module = stage_modules[stage],
             .pName = "main",
+            .pSpecializationInfo = motion_bda ? &motion_spec : nullptr,
         });
     }
     stage = u32(Shader::SwStage::Geometry);

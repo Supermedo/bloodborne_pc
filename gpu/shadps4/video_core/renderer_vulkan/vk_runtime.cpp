@@ -258,6 +258,29 @@ void Runtime::UploadImage(VideoCore::Image* dst, const VideoCore::Buffer* src,
     dst->flags &= ~VideoCore::ImageFlagBits::Dirty;
 }
 
+void Runtime::UploadImageFront(VideoCore::Image* dst, const VideoCore::Buffer* src,
+                               std::span<const vk::BufferImageCopy> upload_copies) {
+    BeforeImageAccess();
+    VideoCore::Image::Barriers barriers;
+    dst->GetBarriers(barriers, vk::ImageLayout::eTransferDstOptimal,
+                     vk::AccessFlagBits2::eTransferWrite, vk::PipelineStageFlagBits2::eCopy);
+    for (auto& barrier : barriers) {
+        // From undefined: nothing earlier to wait for (the image's default stage is all
+        // commands, which would wait for every submission before).
+        barrier.srcStageMask = vk::PipelineStageFlagBits2::eNone;
+        barrier.srcAccessMask = vk::AccessFlagBits2::eNone;
+    }
+    scheduler.RecordFrontCopy(
+        {barriers.data(), barriers.size()},
+        [src_handle = src->Handle(), image = dst->GetImage(),
+         regions = std::vector<vk::BufferImageCopy>(upload_copies.begin(), upload_copies.end())](
+            vk::CommandBuffer cmdbuf) {
+            cmdbuf.copyBufferToImage(src_handle, image, vk::ImageLayout::eTransferDstOptimal,
+                                     static_cast<u32>(regions.size()), regions.data());
+        });
+    dst->flags &= ~VideoCore::ImageFlagBits::Dirty;
+}
+
 void Runtime::DownloadImage(VideoCore::Image* src, const VideoCore::Buffer* dst,
                             std::span<const vk::BufferImageCopy> download_copies) {
     SetBackingSamples(src, src->info.num_samples);

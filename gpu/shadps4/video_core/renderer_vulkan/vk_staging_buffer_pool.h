@@ -3,6 +3,10 @@
 
 #pragma once
 
+#include <chrono>
+#include <deque>
+#include <utility>
+
 #include <array>
 #include <memory>
 #include <vector>
@@ -84,6 +88,10 @@ private:
     std::array<Ring, NUM_TYPES> rings;
     u64 keep_blocks = 0; ///< bbport: ring blocks never trimmed
     u64 keep_vram_blocks = 0; ///< bbport: the same for the VRAM ring (DeviceLocal)
+    /// bbport: (frame, time) about once a second, the oldest at least vram_idle old: the VRAM
+    /// ring's blocks are kept until unused for that long (TickFrame).
+    std::deque<std::pair<u64, std::chrono::steady_clock::time_point>> frame_marks;
+    std::chrono::seconds vram_idle{30};
     std::array<std::vector<LargeBuffer>, NUM_TYPES> large_caches;
     u64 frame = 0;
 };

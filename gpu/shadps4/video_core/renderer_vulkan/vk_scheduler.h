@@ -16,6 +16,7 @@
 #include <mutex>
 #include <thread>
 #include <queue>
+#include <source_location>
 
 #include "bbport_copy.h"
 #include "bbport_toggles.h"
@@ -685,7 +686,7 @@ public:
     void Flush();
 
     /// Sends the current execution context to the GPU and waits for it to complete.
-    void Finish();
+    void Finish(std::source_location where = std::source_location::current());
 
     // Applied to the next submission, before it can consume external GPU output.
     void WaitExternal(vk::Semaphore semaphore, u64 value) {
@@ -697,10 +698,11 @@ public:
     /// bbport: waits for the work submitted so far but leaves the command buffer being
     /// recorded open, so a CommandBuffer() the caller holds stays valid (Finish() submits it:
     /// recording into a submitted buffer crashes AMD's driver).
-    void WaitSubmitted();
+    void WaitSubmitted(std::source_location where = std::source_location::current());
 
-    /// Waits for the given tick to trigger on the GPU.
-    void Wait(u64 tick);
+    /// Waits for the given tick to trigger on the GPU. `where`: the caller, for the wait
+    /// statistics (BB_FRAME_STATS).
+    void Wait(u64 tick, std::source_location where = std::source_location::current());
 
     /// Attempts to execute operations whose tick the GPU has caught up with.
     void PopPendingOperations();
@@ -742,6 +744,18 @@ public:
 
     /// BB_RECORDER_TRACE=1: prints the most frequent CommandBuffer() callers every 2000 calls.
     static void TraceDirectRecording(void* caller);
+
+    /// bbport: the first upload of a new texture goes into a command buffer submitted ahead of
+    /// the current one (SubmitExecution), all of them together before the draws: the tiled data
+    /// copied to VRAM, the detile dispatches, one barrier, the image copies. In line, each one
+    /// ended the render pass and waited at barriers between the draws, and the detile shader
+    /// read host memory over the bus (owner PC, PCIe 3.0, first frame after a load: ~850 new
+    /// textures, worst frame 76-83 ms -> 67-75 ms). BB_FRONT_UPLOADS=0: in line, as before.
+    [[nodiscard]] bool FrontUploads() const;
+    void RecordFrontStaging(std::function<void(vk::CommandBuffer)>&& func);
+    void RecordFrontCompute(std::function<void(vk::CommandBuffer)>&& func);
+    void RecordFrontCopy(std::span<const vk::ImageMemoryBarrier2> barriers,
+                         std::function<void(vk::CommandBuffer)>&& func);
 
     /// Records `func(vk::CommandBuffer)` in order with other commands. The closure must own
     /// everything it uses (capture by value): it may run later on the recording thread.
@@ -906,6 +920,12 @@ private:
     DynamicState dynamic_state;
     SubmitFunc on_submit{};
     vk::CommandBuffer current_cmdbuf;
+    /// bbport: work for the command buffer ahead of the current one (RecordFrontCompute).
+    std::mutex front_mutex;
+    std::vector<std::function<void(vk::CommandBuffer)>> front_staging;
+    std::vector<std::function<void(vk::CommandBuffer)>> front_compute;
+    std::vector<vk::ImageMemoryBarrier2> front_barriers;
+    std::vector<std::function<void(vk::CommandBuffer)>> front_copies;
     vk::Semaphore pending_external_wait{};
     u64 pending_external_value{};
     std::condition_variable_any event_cv;

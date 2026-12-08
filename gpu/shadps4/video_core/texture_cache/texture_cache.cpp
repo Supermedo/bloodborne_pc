@@ -1042,16 +1042,35 @@ void TextureCache::RefreshImage(Image& image) {
     // The whole guest size goes through the buffer cache below, whichever mips are copied.
     NoteRefresh(image, dirty_why, image.info.guest_size);
 
-    scheduler.EndRendering();
+    // bbport: the first upload of a new plain texture whose guest memory the GPU has not
+    // written goes ahead of the current command buffer (Scheduler::FrontUploads): nothing
+    // recorded so far can use the image, and its source is copied from guest memory on the host.
+    const bool front =
+        scheduler.FrontUploads() && image.backing &&
+        image.backing->num_samples == image.info.num_samples &&
+        image.backing->state.layout == vk::ImageLayout::eUndefined &&
+        image.backing->subresource_states.empty() &&
+        False(image.flags & ImageFlagBits::GpuModified) && !image.usage.render_target &&
+        !image.usage.depth_target && !image.usage.storage && !image.usage.vo_surface &&
+        !image.scene_proxy &&
+        !buffer_cache.IsRegionGpuModified(image.info.guest_address, image.info.guest_size);
+    if (!front) {
+        scheduler.EndRendering();
+    }
 
     const auto [in_buffer, in_offset] =
         buffer_cache.ObtainBufferForImage(image.info.guest_address, image.info.guest_size);
-    const auto [buffer, offset] = tile_manager.DetileImage(in_buffer, in_offset, image.info);
+    const auto [buffer, offset] =
+        tile_manager.DetileImage(in_buffer, in_offset, image.info, front);
     for (auto& copy : image_copies) {
         copy.bufferOffset += offset;
     }
 
-    runtime.UploadImage(&image, buffer, image_copies);
+    if (front) {
+        runtime.UploadImageFront(&image, buffer, image_copies);
+    } else {
+        runtime.UploadImage(&image, buffer, image_copies);
+    }
 }
 
 vk::Sampler TextureCache::GetSampler(const AmdGpu::Sampler& sampler,

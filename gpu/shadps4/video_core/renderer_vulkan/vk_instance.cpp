@@ -547,8 +547,19 @@ bool Instance::CreateDevice(bool presentation) {
 
     const bool detached = fg401_interop && family_properties[queue_family_index].queueCount >= 2;
     fg401_interop = fg401_interop && detached;
-    const u32 queue_count = detached ? 2u : 1u;
-    static constexpr std::array queue_priorities = {1.0f, 1.0f};
+    u32 queue_count = detached ? 2u : 1u;
+    // bbport: one more queue of the family for buffer readbacks, where it has one to spare: a
+    // guest write to GPU-written memory copies it back there, waiting only for the submission
+    // that wrote it instead of for all GPU work (BufferCache::DownloadMemory).
+    {
+        const char* env = std::getenv("BB_READBACK_QUEUE");
+        const bool wanted = !(env && env[0] == '0');
+        if (wanted && family_properties[queue_family_index].queueCount > queue_count) {
+            readback_queue_index = queue_count;
+            ++queue_count;
+        }
+    }
+    static constexpr std::array queue_priorities = {1.0f, 1.0f, 1.0f};
     const vk::DeviceQueueCreateInfo queue_info = {
         .queueFamilyIndex = queue_family_index,
         .queueCount = queue_count,
@@ -949,6 +960,11 @@ bool Instance::CreateDevice(bool presentation) {
 
     graphics_queue = device->getQueue(queue_family_index, 0);
     present_queue = device->getQueue(queue_family_index, detached ? 1 : 0);
+    if (readback_queue_index != 0) {
+        readback_queue = device->getQueue(queue_family_index, readback_queue_index);
+        std::printf("GPU: readback queue %u of family %u\n", readback_queue_index,
+                    queue_family_index);
+    }
     if (detached) std::printf("ML-FG: Vulkan graphics queue 0, completion/present queue 1, family %u\n", queue_family_index);
 
     if (calibrated_timestamps) {

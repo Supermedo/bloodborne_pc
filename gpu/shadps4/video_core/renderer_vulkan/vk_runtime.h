@@ -68,6 +68,10 @@ public:
     };
     void UploadImage(VideoCore::Image* dst, const VideoCore::Buffer* src,
                      std::span<const vk::BufferImageCopy> upload_copies);
+    /// bbport: the first upload of a new texture, ahead of the current command buffer
+    /// (Scheduler::RecordFrontCopy). `src` holds guest memory copied on the host this submission.
+    void UploadImageFront(VideoCore::Image* dst, const VideoCore::Buffer* src,
+                          std::span<const vk::BufferImageCopy> upload_copies);
     void DownloadImage(VideoCore::Image* src, const VideoCore::Buffer* dst,
                        std::span<const vk::BufferImageCopy> download_copies);
 

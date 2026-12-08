@@ -96,6 +96,12 @@ struct MotionVectors {
     /// the position array (vec4 per vertex; element 0 is scratch), fixed for the session.
     static inline u64 params_address = 0;
     static inline u64 positions_address = 0;
+    /// bbport: the BDA vertex shaders read the two addresses from specialization constants,
+    /// given when the pipeline is made (GraphicsPipeline): the SPIR-V is then the same in
+    /// every session, so the pipeline cache can preload motion pipelines. The defaults only
+    /// keep the two constants apart (SPIR-V declarations with equal values are merged).
+    static constexpr u32 ParamsSpecId = 900, PositionsSpecId = 901;
+    static constexpr u64 ParamsSpecDefault = 0x100, PositionsSpecDefault = 0x200;
     static constexpr u32 FlagStore = 1;
     static constexpr u32 FlagLoad = 2;
 };

@@ -128,6 +128,11 @@ public:
     ~PipelineCache();
 
     void WarmUp();
+    /// bbport: the motion pipelines left for after the object-motion buffers exist (their
+    /// addresses are given when the pipelines are made); the rasterizer calls it once.
+    void WarmUpMotion();
+    /// bbport: cached permutations no preloaded pipeline uses (WarmUpMotion).
+    u32 FillPermutations(bool motion);
     void Sync();
     void NoteMotionFrame();
 
@@ -218,6 +223,11 @@ private:
     struct PreloadJob;
     std::vector<PreloadJob>* preload_jobs{};
     u32 BuildPreloaded(std::vector<PreloadJob>& jobs); ///< the number that failed
+    /// bbport: motion pipeline keys WarmUp read and left for WarmUpMotion; the cache stays in
+    /// its preload state (Storage::DataBase::FinishPreload) until then.
+    std::vector<std::vector<u8>> deferred_motion;
+    bool motion_pass = false;
+    bool preload_open = false;
 
     std::filesystem::path driver_cache_file;
     std::atomic<u32> driver_cache_changes{}; ///< pipelines made since the last save

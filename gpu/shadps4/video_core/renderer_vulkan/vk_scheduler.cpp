@@ -391,29 +391,40 @@ void Scheduler::Flush() {
     Flush(info);
 }
 
-void Scheduler::Finish() {
+void Scheduler::Finish(std::source_location where) {
     // When finishing, we need to wait for the submission to have executed on the device.
     const u64 presubmit_tick = CurrentTick();
     SubmitInfo info{};
     SubmitExecution(info);
-    Wait(presubmit_tick);
+    Wait(presubmit_tick, where);
 }
 
-void Scheduler::WaitSubmitted() {
+void Scheduler::WaitSubmitted(std::source_location where) {
     const u64 tick = CurrentTick();
     if (tick > 1) {
-        Wait(tick - 1);
+        Wait(tick - 1, where);
     }
 }
 
-void Scheduler::Wait(u64 tick) {
+void Scheduler::Wait(u64 tick, std::source_location where) {
     if (tick >= work_semaphore.CurrentTick()) {
         // Make sure we are not waiting for the current tick without signalling
         SubmitInfo info{};
         Flush(info);
     }
-    BbStats::WaitTimer timer{BbStats::tick_wait_ns};
-    work_semaphore.Wait(tick);
+    const auto start = std::chrono::steady_clock::now();
+    {
+        BbStats::WaitTimer timer{BbStats::tick_wait_ns};
+        work_semaphore.Wait(tick);
+    }
+    static const bool sites = std::getenv("BB_FRAME_STATS") != nullptr;
+    if (sites) {
+        const u64 ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                           std::chrono::steady_clock::now() - start)
+                           .count();
+        BbStats::NoteWaitSite(where.file_name(), where.function_name(), where.line(),
+                              static_cast<u32>(gettid()), ns);
+    }
 }
 
 void Scheduler::PopPendingOperations() {
@@ -461,6 +472,34 @@ void Scheduler::AllocateWorkerCommandBuffers() {
 #endif
 }
 
+bool Scheduler::FrontUploads() const {
+    // Not on small GPUs (Instance::IsSmallGpu): tiled data is copied into VRAM scratch first,
+    // memory a 4 or 6 GB card needs for textures, and an integrated GPU's "VRAM" is system
+    // memory (a copy for nothing). BB_FRONT_UPLOADS=0 or 1: off or on for any GPU.
+    static const int forced = [] {
+        const char* env = std::getenv("BB_FRONT_UPLOADS");
+        return env && env[0] ? (env[0] == '0' ? 0 : 1) : -1;
+    }();
+    return forced >= 0 ? forced == 1 : !instance.IsSmallGpu();
+}
+
+void Scheduler::RecordFrontStaging(std::function<void(vk::CommandBuffer)>&& func) {
+    std::scoped_lock lk{front_mutex};
+    front_staging.push_back(std::move(func));
+}
+
+void Scheduler::RecordFrontCompute(std::function<void(vk::CommandBuffer)>&& func) {
+    std::scoped_lock lk{front_mutex};
+    front_compute.push_back(std::move(func));
+}
+
+void Scheduler::RecordFrontCopy(std::span<const vk::ImageMemoryBarrier2> barriers,
+                                std::function<void(vk::CommandBuffer)>&& func) {
+    std::scoped_lock lk{front_mutex};
+    front_barriers.insert(front_barriers.end(), barriers.begin(), barriers.end());
+    front_copies.push_back(std::move(func));
+}
+
 void Scheduler::SubmitExecution(SubmitInfo& info) {
     std::scoped_lock lk{submit_mutex};
     const u64 signal_value = work_semaphore.NextTick();
@@ -486,6 +525,60 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
     // Guest memory copies into staging read by this submission (copy threads).
     WaitHostCopies();
     Check(current_cmdbuf.end());
+
+    // bbport: the first uploads of new textures (RecordFrontCopy) run ahead of the commands
+    // recorded so far. Their sources are guest memory the copy threads have just written to
+    // staging (made visible by the submission); the first use in the current command buffer
+    // waits for the copies with the image's barrier from transfer-dst.
+    vk::CommandBuffer front_cmdbuf{};
+    {
+        std::scoped_lock lk{front_mutex};
+        if (!front_copies.empty() || !front_compute.empty()) {
+            front_cmdbuf = command_pool.Commit();
+            Check(front_cmdbuf.begin({.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit}));
+            if (!front_staging.empty()) {
+                // Tiled data to VRAM in one sequential copy each; the detile shaders then read
+                // VRAM, not scattered host memory over the bus.
+                for (auto& func : front_staging) {
+                    func(front_cmdbuf);
+                }
+                const vk::MemoryBarrier2 staged = {
+                    .srcStageMask = vk::PipelineStageFlagBits2::eCopy,
+                    .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
+                    .dstStageMask = vk::PipelineStageFlagBits2::eComputeShader,
+                    .dstAccessMask = vk::AccessFlagBits2::eShaderRead,
+                };
+                front_cmdbuf.pipelineBarrier2(vk::DependencyInfo{
+                    .memoryBarrierCount = 1,
+                    .pMemoryBarriers = &staged,
+                });
+            }
+            for (auto& func : front_compute) {
+                func(front_cmdbuf);
+            }
+            const vk::MemoryBarrier2 detiled = {
+                .srcStageMask = vk::PipelineStageFlagBits2::eComputeShader,
+                .srcAccessMask = vk::AccessFlagBits2::eShaderWrite,
+                .dstStageMask = vk::PipelineStageFlagBits2::eCopy,
+                .dstAccessMask = vk::AccessFlagBits2::eTransferRead,
+            };
+            front_cmdbuf.pipelineBarrier2(vk::DependencyInfo{
+                .memoryBarrierCount = front_compute.empty() ? 0u : 1u,
+                .pMemoryBarriers = &detiled,
+                .imageMemoryBarrierCount = static_cast<u32>(front_barriers.size()),
+                .pImageMemoryBarriers = front_barriers.data(),
+            });
+            for (auto& func : front_copies) {
+                func(front_cmdbuf);
+            }
+            Check(front_cmdbuf.end());
+            front_staging.clear();
+            front_compute.clear();
+            front_barriers.clear();
+            front_copies.clear();
+        }
+    }
+    const std::array<vk::CommandBuffer, 2> submit_cmdbufs{front_cmdbuf, current_cmdbuf};
 
     const vk::Semaphore timeline = work_semaphore.Handle();
     info.AddSignal(timeline, signal_value);
@@ -515,8 +608,8 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
         .waitSemaphoreCount = info.num_wait_semas,
         .pWaitSemaphores = info.wait_semas.data(),
         .pWaitDstStageMask = wait_stage_masks.data(),
-        .commandBufferCount = 1U,
-        .pCommandBuffers = &current_cmdbuf,
+        .commandBufferCount = front_cmdbuf ? 2U : 1U,
+        .pCommandBuffers = front_cmdbuf ? submit_cmdbufs.data() : &current_cmdbuf,
         .signalSemaphoreCount = info.num_signal_semas,
         .pSignalSemaphores = info.signal_semas.data(),
     };
