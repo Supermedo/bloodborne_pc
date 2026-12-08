@@ -1,0 +1,90 @@
+# Builds the Windows package on GitHub's own Windows computers: the same steps as
+# packaging/windows/README.md (MSYS2 CLANG64, bash build.sh, bash packaging/windows/package.sh --zip-only).
+#
+# How to run it: the repository's "Actions" tab > "Windows package" > "Run workflow".
+# When it is done (about one to two hours), the zips are on the run's page under "Artifacts".
+# With "publish" ticked, it also makes a GitHub Release with them.
+name: Windows package
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Also publish a GitHub Release with the zips"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 300
+    steps:
+      - name: Get the code (with its submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # package.sh freezes the launcher with this exact Python minor version (PYTHON_VERSION in the script).
+      - name: Python 3.14 for Windows
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: MSYS2 CLANG64 and the libraries
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANG64
+          update: true
+          path-type: minimal
+          install: >-
+            git patch zip unzip
+            mingw-w64-clang-x86_64-toolchain mingw-w64-clang-x86_64-cmake mingw-w64-clang-x86_64-ninja
+            mingw-w64-clang-x86_64-pkgconf mingw-w64-clang-x86_64-python
+            mingw-w64-clang-x86_64-vulkan-headers mingw-w64-clang-x86_64-vulkan-loader
+            mingw-w64-clang-x86_64-vulkan-memory-allocator mingw-w64-clang-x86_64-glslang
+            mingw-w64-clang-x86_64-sdl3 mingw-w64-clang-x86_64-fmt mingw-w64-clang-x86_64-boost
+            mingw-w64-clang-x86_64-robin-map mingw-w64-clang-x86_64-xxhash mingw-w64-clang-x86_64-ffmpeg
+            mingw-w64-clang-x86_64-zydis mingw-w64-clang-x86_64-spirv-tools
+            mingw-w64-clang-x86_64-spirv-headers mingw-w64-clang-x86_64-spirv-cross
+            mingw-w64-clang-x86_64-protobuf mingw-w64-clang-x86_64-openssl mingw-w64-clang-x86_64-zlib
+            mingw-w64-clang-x86_64-miniupnpc mingw-w64-clang-x86_64-nlohmann-json
+
+      - name: Build (bash build.sh)
+        shell: msys2 {0}
+        run: bash build.sh
+
+      - name: Package (bash packaging/windows/package.sh --zip-only)
+        shell: msys2 {0}
+        run: |
+          export WINPYTHON="$(cygpath -u "$pythonLocation")/python.exe"
+          bash packaging/windows/package.sh --zip-only
+
+      - name: Name the zips
+        id: names
+        shell: msys2 {0}
+        run: |
+          version=$(sed -n "s/^VERSION = '\(.*\)'$/\1/p" launcher/bbport_launcher_win.py)
+          mkdir -p release
+          cp dist/bbport-windows.zip "release/BloodbornePC-v${version}-Windows-x64.zip"
+          cp dist/fsr4vk-*-src.zip release/
+          ls -l release
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the zips on the run's page
+        uses: actions/upload-artifact@v4
+        with:
+          name: BloodbornePC-v${{ steps.names.outputs.version }}-Windows-x64
+          path: release/*
+          if-no-files-found: error
+
+      - name: Publish a GitHub Release
+        if: ${{ inputs.publish }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.names.outputs.version }}-achievements
+          name: Bloodborne PC ${{ steps.names.outputs.version }} (with Recomp Achievements)
+          files: release/*
+          prerelease: true
