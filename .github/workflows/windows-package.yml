@@ -52,9 +52,32 @@ jobs:
             mingw-w64-clang-x86_64-protobuf mingw-w64-clang-x86_64-openssl mingw-w64-clang-x86_64-zlib
             mingw-w64-clang-x86_64-miniupnpc mingw-w64-clang-x86_64-nlohmann-json
 
+      # build.sh hides the compiler's output in out/gpu-build.log: on a failure it is shown here and kept
+      # as the "build-log" artifact, so the reason for the error can be read.
       - name: Build (bash build.sh)
         shell: msys2 {0}
-        run: bash build.sh
+        run: |
+          set +e
+          bash build.sh
+          status=$?
+          if [ "$status" != 0 ]; then
+            echo "::group::build.sh failed with exit code $status"
+            df -h . 2>/dev/null | tail -2
+            ls -la out out/gpu 2>/dev/null | head -40
+            grep -n -B2 -A12 -E 'FAILED:|error:|fatal error|not found|No such file' out/gpu-build.log 2>/dev/null | head -150
+            echo '--- end of out/gpu-build.log ---'
+            tail -n 60 out/gpu-build.log 2>/dev/null
+            echo "::endgroup::"
+          fi
+          exit $status
+
+      - name: Keep the build log
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: out/gpu-build.log
+          if-no-files-found: ignore
 
       - name: Package (bash packaging/windows/package.sh --zip-only)
         shell: msys2 {0}
