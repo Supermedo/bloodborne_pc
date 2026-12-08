@@ -111,20 +111,6 @@ The keyboard now works together with a connected controller instead of only with
 All of this is configurable in `input.ini` (shadPS4's input config syntax: a Bloodborne file
 made for shadPS4 can be copied over it), including mouse look: see [docs/INPUT.md](docs/INPUT.md).
 
-## Playing online (beta)
-
-1. Register a shadNet account at [shadnet.shadps4.net](https://shadnet.shadps4.net).
-2. In the launcher, open **Online play**, tick **Play online** and enter your account name
-   (not your email) and password.
-3. Press **Test connection**: all three lines should say "reachable". Then press **PLAY** and
-   choose online at the title screen.
-
-Everyone you want to play with needs game version 1.09 and the same co-op server. A private
-shadNet server (from the [shadp2p](https://github.com/Wozzardman/shadp2p) project) works too:
-put its address in **Server address**.
-
-For help with online play, use our [Discord server](https://discord.gg/WtYT4fXhEN).
-
 ## Known issues
 
 - Some AMD graphics cards may still crash when the game world loads; please send
