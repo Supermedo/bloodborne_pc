@@ -15,6 +15,12 @@ whether or not a controller is connected. When more than one source is bound to 
 output, buttons need only one source held; stick axes add their contributions together (and
 are then clamped and passed through the deadzone), matching shadPS4.
 
+With more than one controller listed (a virtual "Xbox 360 Controller" left by DS4Windows, ViGEm or
+Steam, next to the real one), the game reads the first one until another gets a button press or a
+stick push, then follows that one; the log says `gamepad switched to ...`. A controller that only
+keeps reporting the same held state never takes over. `BB_PAD_FOLLOW=0` keeps the old way: always
+the first controller.
+
 ## Outputs
 
 | Output | What it does |

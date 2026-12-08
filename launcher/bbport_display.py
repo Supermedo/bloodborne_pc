@@ -176,9 +176,11 @@ def fit(size, room):
 
 # ---- the game's window -----------------------------------------------------------------------
 def game_windows():
-    """The visible top-level windows of the running game (bb-probe.exe)."""
+    """The visible top-level windows of the running game (bb-probe.exe, or Seamless co-op's
+    bb-probe-seamless.exe)."""
     import bbport_benchmark as bench
-    return [hwnd for hwnd in (bench.game_window(pid) for pid in bench.game_pids()) if hwnd]
+    pids = bench.game_pids() + bench.game_pids('bb-probe-seamless.exe')
+    return [hwnd for hwnd in (bench.game_window(pid) for pid in pids) if hwnd]
 
 
 def window_rect(hwnd):

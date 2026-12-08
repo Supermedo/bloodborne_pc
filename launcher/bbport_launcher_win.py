@@ -298,6 +298,12 @@ import bbport_display as display  # noqa: E402
 import bbport_saves as saves  # noqa: E402
 import bbport_exit_backup  # noqa: E402,F401 (bundled for run.py)
 import bbport_benchmark as bench  # noqa: E402 (the game's process and window)
+
+# AMD's switchable-graphics Vulkan layer (an implicit layer the AMD driver installs) can hide the NVIDIA card or
+# break Vulkan on laptops with an AMD processor and an NVIDIA GPU: the GPU check then finds no graphics card
+# (forum #927, Ryzen 9 4900HS + RTX 2060). The game ranks the GPUs itself, so every Vulkan program started from
+# here (the GPU check, vulkaninfo, the game) runs without that layer.
+os.environ.setdefault('DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1', '1')
 import bbport_pad  # noqa: E402
 import bbport_help  # noqa: E402
 import bbport_search  # noqa: E402
@@ -4059,6 +4065,9 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
             self.refresh_status()
             return
         self.job = GameJob(self.process)
+        # The game monitor and window size of the Display settings, as for Play (forum #925: it opened on the
+        # main monitor).
+        self.placer = display.Placer(settings, display.parse_size(graphics.get('output_res')) or (1920, 1080)).start()
         threading.Thread(target=self.read_seamless_output, args=(self.process,), daemon=True).start()
         self.stop_button.configure(state='normal')
         self.stop_button.pack(side='right', after=self.play_button)
@@ -4100,6 +4109,10 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
         self.play_button.configure(state='normal')
         self.seamless_said.configure(text='')
         self.status.configure(text='', fg=MUTED)
+        if self.placer:
+            placer, self.placer = self.placer, None
+            placer.stop()
+            self.reported(self.window_left, placer.last)
         self.reported(bbport_yharnam.learn_from_log, PORT_DIR)
         self.reported(self.refresh_status)
 
@@ -7032,6 +7045,8 @@ def play_seamless_without_window(settings):
                                      game_environment({**settings, 'online': False}, graphics), (view, config))
     log = bbport_yharnam.user_dir(PORT_DIR) / 'log' / 'console.txt'
     log.parent.mkdir(parents=True, exist_ok=True)
+    # The game monitor and window size of the Display settings, as for Play (forum #925).
+    placer = display.Placer(settings, display.parse_size(graphics.get('output_res')) or (1920, 1080)).start()
     with open(log, 'w', encoding='utf-8', errors='replace', buffering=1) as out:
         for line in filter(None, (note, hud_note)):
             out.write(line + '\n')
