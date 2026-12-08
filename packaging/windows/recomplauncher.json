@@ -1,0 +1,23 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "repo": "Peterrppl/bloodborne_pc",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your decrypted Bloodborne game folder (the one with eboot.bin), version 1.09.",
+      "formats": [{ "type": "folder" }],
+      "check": {
+        "file": "eboot.bin",
+        "ids": ["CUSA00900", "CUSA00207", "CUSA03173", "CUSA03179", "CUSA03014", "CUSA03023"]
+      }
+    }
+  ],
+  "start": {
+    "program": ["Play Bloodborne.exe"],
+    "env": { "BB_GAME_DIR": "{input:game}" }
+  },
+  "folders": {
+    "saves": [{ "path": "{install}/user" }]
+  }
+}
