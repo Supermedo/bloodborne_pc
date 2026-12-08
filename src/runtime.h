@@ -55,6 +55,12 @@ uintptr_t runtime_time_resolve(const char *name);
 void runtime_content_configure(const uint32_t values[5]);
 uintptr_t runtime_content_resolve(const char *name);
 void runtime_content_report(void);
+/* Recomp Achievements (runtime_achievements.c): the trophies as events for RecompLauncher. */
+void runtime_achievements_start(void);
+void runtime_achievements_have(int id);
+void runtime_achievements_loaded(void);
+void runtime_achievements_unlocked(int id);
+int runtime_achievements_quiet(void);
 typedef struct { const char *name; void *function; } RuntimeExport;
 #define RUNTIME_LOOKUP(table, nid) runtime_lookup(table, sizeof(table)/sizeof(*(table)), nid)
 const char *runtime_symbol(const char *nid);

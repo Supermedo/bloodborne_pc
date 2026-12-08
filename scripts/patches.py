@@ -553,6 +553,10 @@ def main():
         return
     # The patches are byte writes at the addresses of one game version: on another version they
     # would corrupt code. Such a game runs unpatched (run.sh/run.py then choose 30 FPS).
+    # The cheats that end up on, one per line, for Recomp Achievements (run.py BB_CHEATS_FILE): unlocks made
+    # with them count as Casual. Cleared first so an early return below never leaves the last start's list.
+    cheats_file=a.out/'cheats.txt'
+    cheats_file.write_text('',encoding='utf-8')
     version=game_app_version(a.game_dir)
     force=os.environ.get('BB_FORCE_PATCHES')
     if version and version!=a.app_version and not force:
@@ -576,6 +580,7 @@ def main():
         names+=FIXES+[n.strip() for n in a.extra.split(';') if n.strip()]
     names+=[n for n in effect_patches(read_settings(a.settings)) if n not in names and GROUP_OF.get(n) in groups]
     names,left_out=fair_play(names,online())
+    cheats_file.write_text(''.join(f'{n}\n' for n in names if n in OFFLINE_ONLY),encoding='utf-8')
     if left_out:
         print(f'Patches: online play: {", ".join(left_out)} stay off (cheats and debug features are for offline '
               'play only, fair to the other players)')

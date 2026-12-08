@@ -356,10 +356,14 @@ static ABI int32_t ime_abort(void) {
 static ABI int32_t ime_term(void) { if (ime.running) bbgpu_text_input_cancel(); memset(&ime,0,sizeof(ime)); return 0; }
 
 /* ---- Trophies: accepted locally, recorded in the log ---- */
+static void trophy_announce_have(void);
 static ABI int32_t trophy_context(int32_t *ctx,int32_t user,uint32_t label,uint64_t options) {
     (void)user; (void)label; (void)options;
     if (!ctx) return TROPHY_INVALID;
-    *ctx=new_id(); return 0;
+    *ctx=new_id();
+    runtime_achievements_start(); /* Recomp Achievements: connects to RecompLauncher, once */
+    trophy_announce_have();
+    return 0;
 }
 static ABI int32_t trophy_handle(int32_t *handle) { if (!handle) return TROPHY_INVALID; *handle=new_id(); return 0; }
 static ABI int32_t trophy_register(int32_t ctx,int32_t handle,uint64_t options) { (void)ctx; (void)handle; (void)options; return 0; }
@@ -379,6 +383,15 @@ static void trophy_log_ids(const char *path,uint64_t seen[2]) {
     while (fgets(line,sizeof(line),log))
         if (sscanf(line,"%d %lld",&id,&when)==2 && id>=0 && id<128) seen[id>>6]|=1ull<<(id&63);
     fclose(log);
+}
+
+/* The trophies earlier sessions logged go to Recomp Achievements as ones the player already had (never Ranked). */
+static void trophy_announce_have(void) {
+    char path[600];
+    snprintf(path,sizeof(path),"%s/trophies.log",runtime_file_user_dir());
+    uint64_t seen[2];
+    trophy_log_ids(path,seen);
+    for (int id=1;id<128;++id) if ((seen[id>>6]>>(id&63))&1) runtime_achievements_have(id);
 }
 
 static ABI int32_t trophy_unlock(int32_t ctx,int32_t handle,int32_t id,int32_t *platinum) {
@@ -412,10 +425,13 @@ static ABI int32_t trophy_unlock(int32_t ctx,int32_t handle,int32_t id,int32_t *
         pthread_mutex_unlock(&lock);
     }
     printf("Runtime: trophy %d unlocked\n",id);
-    if (fresh) bbgpu_trophy_unlocked(id);
+    if (fresh) runtime_achievements_unlocked(id);
+    /* RecompLauncher shows its own toast for an achievement: then the game's pop-up stays hidden. */
+    const int popup=!runtime_achievements_quiet();
+    if (fresh && popup) bbgpu_trophy_unlocked(id);
     if (award_platinum) {
         printf("Runtime: trophy %d unlocked\n",TROPHY_PLATINUM);
-        bbgpu_trophy_unlocked(TROPHY_PLATINUM);
+        if (popup) bbgpu_trophy_unlocked(TROPHY_PLATINUM);
     }
     if (platinum) *platinum=award_platinum ? TROPHY_PLATINUM : -1;
     return 0;
