@@ -687,8 +687,9 @@ def main():
         except (OSError, ValueError, KeyError, IndexError):
             digest = None  # prepare.py reports unreadable executables itself
         # Not the clean 1.09 eboot.bin (a 60 fps one, a patched one, one cut off): the clean one comes back when it
-        # is still on this PC (clean_eboot.py), the other one is kept beside it.
-        if digest != CLEAN_IMAGE:
+        # is still on this PC (clean_eboot.py), the other one is kept beside it. Not under RecompLauncher, whose games
+        # write only in their own folders: the game folder the player picked there stays as it is.
+        if digest != CLEAN_IMAGE and env.get('RECOMPLAUNCHER') != '1':
             try:
                 restored = restore_eboot(game)
             except Exception:  # a repair: never in the way of a start
@@ -701,7 +702,8 @@ def main():
             fail("This eboot.bin has Lance McDonald's 60 fps patch applied to it, which crashes the "
                  'game when the gestures menu opens (the port has its own 60 fps): copy eboot.bin '
                  'from a clean dump of the 1.09 update into the game folder, replacing this one. '
-                 'BB_SKIP_GAME_CHECK=1 starts it anyway.')
+                 'BB_SKIP_GAME_CHECK=1 starts it anyway.' + (' Put the clean 1.09 eboot.bin back in the game folder you '
+                 'picked in RecompLauncher, then run Setup again.' if env.get('RECOMPLAUNCHER') == '1' else ''))
     sys.path.insert(0, str(PORT / 'scripts'))
     from patches import (OUTPUT_SIZE, PATCH_GROUPS, game_app_version, group_list, hud_canvas,
                          image_groups, output_size, read_settings, ui_viewport)
