@@ -707,7 +707,7 @@ def main():
                  'game when the gestures menu opens (the port has its own 60 fps): copy eboot.bin '
                  'from a clean dump of the 1.09 update into the game folder, replacing this one. '
                  'BB_SKIP_GAME_CHECK=1 starts it anyway.' + (' Put the clean 1.09 eboot.bin back in the game folder you '
-                 'picked in RecompLauncher, then run Setup again.' if env.get('RECOMPLAUNCHER') == '1' else ''))
+                 'picked in RecompLauncher, then try again.' if env.get('RECOMPLAUNCHER') == '1' else ''))
     sys.path.insert(0, str(PORT / 'scripts'))
     from patches import (OUTPUT_SIZE, PATCH_GROUPS, game_app_version, group_list, hud_canvas,
                          image_groups, output_size, read_settings, ui_viewport)
