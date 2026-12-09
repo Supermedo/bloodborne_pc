@@ -1,0 +1,52 @@
+# A short test (about 2 minutes) of the Python/MSYS2 pipe problem that stops packaging/windows/package.sh:
+# "OSError: [Errno 22] Invalid argument" when Windows Python writes to a pipe read by an MSYS2 program.
+# Run it from the Actions tab (Diagnose Python), on the same branch.
+name: Diagnose Python
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diagnose:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANG64
+          update: false
+          path-type: minimal
+
+      - name: Windows Python from an MSYS2 shell
+        shell: msys2 {0}
+        run: |
+          py="$(cygpath -u "$pythonLocation")/python.exe"
+          echo "python: $py"; ls -l "$py"
+          show() { echo "[$1] -> pipeline status: ${PIPESTATUS[*]}"; }
+          echo "--- 1. as package.sh does: python -c print | tr"
+          "$py" -c 'import sys; print("%d.%d" % sys.version_info[:2])' | tr -d '\r'; show 1
+          echo "--- 2. same, PYTHONUNBUFFERED=1"
+          PYTHONUNBUFFERED=1 "$py" -c 'import sys; print("%d.%d" % sys.version_info[:2])' | tr -d '\r'; show 2
+          echo "--- 3. same, python -u"
+          "$py" -u -c 'import sys; print("%d.%d" % sys.version_info[:2])' | tr -d '\r'; show 3
+          echo "--- 4. same, cat instead of tr"
+          "$py" -c 'import sys; print("%d.%d" % sys.version_info[:2])' | cat; show 4
+          echo "--- 5. to a file"
+          "$py" -c 'import sys; print("%d.%d" % sys.version_info[:2])' > /tmp/v.txt; echo "status $?"; cat /tmp/v.txt
+          echo "--- 6. command substitution"
+          v=$("$py" -c 'import sys; print("%d.%d" % sys.version_info[:2])'); echo "status $? value [$v]"
+          echo "--- 7. python -X utf8"
+          "$py" -X utf8 -c 'import sys; print("%d.%d" % sys.version_info[:2])' | tr -d '\r'; show 7
+          echo "--- 8. sys.stdout details"
+          "$py" -c 'import sys,os; print(sys.stdout, os.fstat(1), file=sys.stderr)' 2>&1 | cat
+          echo "--- 9. the version"
+          "$py" -VV 2>&1 | cat
+          echo "--- 10. venv and pip, as package.sh"
+          "$py" -m venv /tmp/pyenv && /tmp/pyenv/Scripts/python.exe -m pip --version | cat; show 10
+          echo "--- done"
