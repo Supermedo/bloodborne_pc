@@ -443,6 +443,8 @@ OUTSIDE = None
 
 
 def outside_dir():
+    if os.environ.get('RECOMPLAUNCHER_DATA'):  # beside the launcher's settings there (bbport_launcher_win.CONFIG_DIR)
+        return Path(os.environ['RECOMPLAUNCHER_DATA']) / BACKUP_DIR
     appdata = os.environ.get('APPDATA')
     return Path(appdata) / 'bbport-launcher' / BACKUP_DIR if appdata else None
 

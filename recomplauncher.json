@@ -1,0 +1,41 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Bloodborne for Windows",
+  "repo": "Supermedo/bloodborne_pc",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your decrypted Bloodborne game folder (any retail edition, such as CUSA00900, CUSA00207 or CUSA03173) with the 1.09 update applied.",
+      "help": "A 60 FPS-patched eboot.bin isn't accepted: the port has its own 60 FPS. Use the clean 1.09 eboot.bin.",
+      "formats": [{ "type": "folder" }],
+      "check": {
+        "file": "eboot.bin",
+        "ids": ["CUSA00900", "CUSA00207", "CUSA00208", "CUSA00299", "CUSA01363", "CUSA03179", "CUSA03173", "CUSA03014", "CUSA03023"]
+      }
+    }
+  ],
+  "start": {
+    "program": ["Bloodborne.exe"],
+    "args": ["--play"]
+  },
+  "prepare": {
+    "program": ["Bloodborne.exe"],
+    "args": ["--prepare", "--game-dir={input:game}"],
+    "label": "Checking and preparing Bloodborne",
+    "done": ["{install}/out/boot.bin"]
+  },
+  "system": { "windows": { "version": "10" } },
+  "folders": {
+    "saves": [{ "path": "{install}/user/savedata" }]
+  },
+  "saves": ["{install}/user/savedata", "{install}/user/trophies.log", "{install}/bbport.ini", "{install}/input.ini",
+            "{install}/user/seamless-coop/savedata", "{install}/seamless/user/savedata"],
+  "looks": { "graphics": "vulkan" },
+  "exit_codes": {
+    "1": "Bloodborne could not start. Check its log and your selected game folder."
+  },
+  "actions": [
+    { "id": "saves", "label": "Save folder", "open": "saves" }
+  ]
+}

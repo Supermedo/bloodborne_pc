@@ -616,6 +616,11 @@ def writable_saves(user_dir):
 
 def main():
     args = sys.argv[1:]
+    prepare_only = '--prepare-only' in args
+    args = [arg for arg in args if arg != '--prepare-only']
+    def progress(fraction, message):
+        if prepare_only:
+            print(f'progress {fraction:.3f} {message}', flush=True)
     restarted = len(args) >= 2 and args[0] == '--after'
     if restarted:
         wait_for(int(args[1]))
@@ -624,7 +629,7 @@ def main():
     # prepare the same files and share the saves. The in-game restart takes over from the game it replaces.
     if not hold_game_mutex() and not restarted:
         print('Start: another start of the game is being prepared or runs; this one ends')
-        return 0
+        return 1 if prepare_only else 0
     # As run.sh: relative paths (BB_GAME_DIR, BB_DATA_DIR, fsr4_shaders/) are from the port.
     os.chdir(PORT)
     env = os.environ
@@ -684,8 +689,9 @@ def main():
         except (OSError, ValueError, KeyError, IndexError):
             digest = None  # prepare.py reports unreadable executables itself
         # Not the clean 1.09 eboot.bin (a 60 fps one, a patched one, one cut off): the clean one comes back when it
-        # is still on this PC (clean_eboot.py), the other one is kept beside it.
-        if digest != CLEAN_IMAGE:
+        # is still on this PC (clean_eboot.py), the other one is kept beside it. Not under RecompLauncher, whose games
+        # write only in their own folders: the game folder the player picked there stays as it is.
+        if digest != CLEAN_IMAGE and env.get('RECOMPLAUNCHER') != '1':
             try:
                 restored = restore_eboot(game)
             except Exception:  # a repair: never in the way of a start
@@ -698,7 +704,8 @@ def main():
             fail("This eboot.bin has Lance McDonald's 60 fps patch applied to it, which crashes the "
                  'game when the gestures menu opens (the port has its own 60 fps): copy eboot.bin '
                  'from a clean dump of the 1.09 update into the game folder, replacing this one. '
-                 'BB_SKIP_GAME_CHECK=1 starts it anyway.')
+                 'BB_SKIP_GAME_CHECK=1 starts it anyway.' + (' Put the clean 1.09 eboot.bin back in the game folder you '
+                 'picked in RecompLauncher, then try again.' if env.get('RECOMPLAUNCHER') == '1' else ''))
     sys.path.insert(0, str(PORT / 'scripts'))
     from patches import (OUTPUT_SIZE, PATCH_GROUPS, game_app_version, group_list, hud_canvas,
                          image_groups, output_size, read_settings, ui_viewport)
@@ -817,8 +824,11 @@ def main():
     if system.name != 'sce_sys':
         game = mod_view = system_view(original_game, mod_view, system, out)
     try:
+        progress(0.15, 'Preparing the executable')
         run_script('prepare.py', game, '--out', out)
+        progress(0.35, 'Linking the C runtime')
         run_script('link_libc.py', game, '--out', out)
+        progress(0.50, 'Linking game modules')
         run_script('link_modules.py', game, '--out', out)
         # Legacy CPU profile (scripts/cpu_compat.py): the image no longer needs BMI1, LZCNT or
         # MOVBE, and bb-probe's CPU check lets such a CPU start.
@@ -830,6 +840,7 @@ def main():
             env['BB_CPU_COMPAT'] = '1'
         else:
             env.pop('BB_CPU_COMPAT', None)
+        progress(0.65, 'Checking game content')
         run_script('content_profile.py', game, '--out', out, '--sku', env.get('BB_CONTENT_SKU', 'full'))
 
         # The groups checked above: the frame rate needs the FPS patches, the startup resolution
@@ -852,7 +863,7 @@ def main():
                 live = '0'
                 print(f'Output {scaled_output}: live resolution auto: startup patch (depth of field '
                       'blurs live scenes above 1080p; live_resolution=1 forces live changes)')
-            if live == 'auto':
+            if live == 'auto' and not prepare_only:
                 caps = probe.parent / 'bb-gpu-capabilities.exe'
                 result = subprocess.run([str(caps), '--live-resolution'], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                         text=True, creationflags=no_console())
@@ -878,7 +889,7 @@ def main():
             env.setdefault('BB_DMEM_MB', '9152')
             print(f'Output {scaled_output}: scene {scaled_render}, direct memory {env["BB_DMEM_MB"]} MiB '
                   '(live_resolution=1: live changes)')
-        vram = low_vram_mb(env, probe.parent / 'bb-gpu-capabilities.exe')
+        vram = 0 if prepare_only else low_vram_mb(env, probe.parent / 'bb-gpu-capabilities.exe')
         if vram:
             env.setdefault('BB_GC_BUDGET_MB', str(max(2048, vram - VRAM_RESERVE_MB)))
             notes = [f'texture budget {env["BB_GC_BUDGET_MB"]} MiB']
@@ -916,11 +927,15 @@ def main():
             env['BB_TROPHY_ICONS'] = str(write_trophy_icons(out / 'trophy_icons', original_game))
         except Exception as error:  # the pop-up then shows the cup in the grade's colour
             print(f'Trophy pictures for the pop-up: {error}')
+        progress(0.80, 'Preparing game patches')
         run_script('patches.py', '--out', out, '--fps', fps, '--extra', extra,
                    '--settings', config, '--game-dir', game, '--render-res', env.get('BB_RENDER_RES', ''),
                    '--output-res', env.get('BB_OUTPUT_RES', ''),
                    '--patches-dir', env.get('BB_PATCHES_DIR', data / 'patches'),
                    '--patches-config', env.get('BB_PATCHES_CONFIG', data / 'patches.json'))
+        if prepare_only:
+            progress(1, 'Ready to play')
+            return 0
         frame_pacing(env, fps)
 
         # The in-game restart starts this script again once this process is gone.
