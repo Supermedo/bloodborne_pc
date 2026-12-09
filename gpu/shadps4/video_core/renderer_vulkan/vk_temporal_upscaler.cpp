@@ -2045,6 +2045,73 @@ void TemporalUpscaler::ShowScaledMotion(vk::CommandBuffer cmdbuf, u32 render_wid
     cmdbuf.pipelineBarrier2({.memoryBarrierCount = 1, .pMemoryBarriers = &after});
 }
 
+void TemporalUpscaler::ShowScaledMotion(vk::CommandBuffer cmdbuf, u32 render_width, u32 render_height) {
+    // RunScaled bypasses the legacy composite's debug branch. Do not allocate or
+    // dispatch anything in normal rendering. This view requires the RGBA8 UI image;
+    // the presenter's HDR/display conversion happens later.
+    if (BbSettings::Get().debug_view != BbSettings::DebugMotion ||
+        ui_format != vk::Format::eR8G8B8A8Unorm)
+        return;
+    const auto device = instance.GetDevice();
+    if (!motion_debug_pipeline) {
+        std::array<vk::DescriptorSetLayoutBinding, 3> bindings{};
+        for (u32 i = 0; i < bindings.size(); ++i)
+            bindings[i] = {.binding = i,
+                           .descriptorType = i == 0 ? vk::DescriptorType::eStorageImage
+                                                    : vk::DescriptorType::eSampledImage,
+                           .descriptorCount = 1,
+                           .stageFlags = vk::ShaderStageFlagBits::eCompute};
+        motion_debug_desc_layout = Check(device.createDescriptorSetLayoutUnique(
+            {.flags = vk::DescriptorSetLayoutCreateFlagBits::ePushDescriptorKHR,
+             .bindingCount = u32(bindings.size()),
+             .pBindings = bindings.data()}));
+        motion_debug_pipeline_layout = Check(device.createPipelineLayoutUnique(
+            {.setLayoutCount = 1, .pSetLayouts = &*motion_debug_desc_layout}));
+        const auto module = CompileSPV(UPSCALE_MOTION_DEBUG_COMP, device);
+        motion_debug_pipeline = Check(device.createComputePipelineUnique(
+            {}, {.stage = {.stage = vk::ShaderStageFlagBits::eCompute,
+                           .module = module,
+                           .pName = "main"},
+                 .layout = *motion_debug_pipeline_layout}));
+        device.destroyShaderModule(module);
+    }
+    if (!ui_storage_view)
+        ui_storage_view = Check(device.createImageViewUnique(
+            {.image = vk::Image(ui_image),
+             .viewType = vk::ImageViewType::e2D,
+             .format = vk::Format::eR8G8B8A8Unorm,
+             .subresourceRange = {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}}));
+    const auto objects = camera_motion.ObjectMotionView(render_width, render_height);
+    const std::array<vk::DescriptorImageInfo, 3> images{
+        {{.imageView = *ui_storage_view, .imageLayout = vk::ImageLayout::eGeneral},
+         {.imageView = *motion_view, .imageLayout = vk::ImageLayout::eGeneral},
+         {.imageView = objects ? objects : *motion_view,
+          .imageLayout = vk::ImageLayout::eGeneral}}};
+    std::array<vk::WriteDescriptorSet, 3> writes{};
+    for (u32 i = 0; i < writes.size(); ++i)
+        writes[i] = {.dstBinding = i,
+                     .descriptorCount = 1,
+                     .descriptorType = i == 0 ? vk::DescriptorType::eStorageImage
+                                              : vk::DescriptorType::eSampledImage,
+                     .pImageInfo = &images[i]};
+    const auto all = vk::PipelineStageFlagBits2::eAllCommands;
+    const auto rw = vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite;
+    const vk::MemoryBarrier2 before{.srcStageMask = all,
+                                    .srcAccessMask = rw,
+                                    .dstStageMask = vk::PipelineStageFlagBits2::eComputeShader,
+                                    .dstAccessMask = rw};
+    cmdbuf.pipelineBarrier2({.memoryBarrierCount = 1, .pMemoryBarriers = &before});
+    cmdbuf.bindPipeline(vk::PipelineBindPoint::eCompute, *motion_debug_pipeline);
+    cmdbuf.pushDescriptorSetKHR(vk::PipelineBindPoint::eCompute, *motion_debug_pipeline_layout, 0,
+                                writes);
+    cmdbuf.dispatch((ui_width + 7) / 8, (ui_height + 7) / 8, 1);
+    const vk::MemoryBarrier2 after{.srcStageMask = vk::PipelineStageFlagBits2::eComputeShader,
+                                   .srcAccessMask = vk::AccessFlagBits2::eShaderWrite,
+                                   .dstStageMask = all,
+                                   .dstAccessMask = rw};
+    cmdbuf.pipelineBarrier2({.memoryBarrierCount = 1, .pMemoryBarriers = &after});
+}
+
 void TemporalUpscaler::RunScaled() {
     if (auto* profiler = GpuProfiler::Get()) {
         const char* label = BbSettings::Get().upscaler == BbSettings::UpscalerTaa
