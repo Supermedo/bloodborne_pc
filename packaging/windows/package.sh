@@ -178,7 +178,6 @@ cp data/local_chalice/LICENSE-BB.Chalices.Reborn.txt "$dest/licenses/"
 # Setup and provider requirements must be available in the downloaded package too.
 mkdir -p "$dest/docs"
 cp docs/FSR41_WINDOWS.md docs/FSR411_WINDOWS.md docs/OBJECT_MOTION_CACHE.md docs/ML_FRAME_GENERATION_WINDOWS.md "$dest/docs/"
-cp docs/RECOMPLAUNCHER.md "$dest/docs/"
 cp docs/FSR24_UPSCALING.md "$dest/docs/"
 cp docs/SDK24_ML_FG.md "$dest/docs/"
 mkdir -p "$dest/docs/benchmarks"
