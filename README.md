@@ -17,6 +17,13 @@ https://nativeretro.com/
 > FPS, resolution, effects); other versions run at 30 FPS.
 > This project is not affiliated with Sony Interactive Entertainment or FromSoftware.
 
+> **About this fork.** This is an unofficial fork of [Supermedo/bloodborne_pc](https://github.com/Supermedo/bloodborne_pc)
+> by [Peterrppl](https://github.com/Peterrppl). It adds **[Recomp Achievements](docs/ACHIEVEMENTS.md)**: the game's
+> 39 trophies become achievements in [RecompLauncher](https://recomplauncher.com). Everything else is the original
+> port, unchanged. Downloads of this fork are on its
+> [Releases page](https://github.com/Peterrppl/bloodborne_pc/releases). Problems with the achievements belong
+> here; problems with the port itself are best reported to the original project.
+
 ## Features
 
 - **Online play (beta):** messages, bloodstains and wandering ghosts from other hunters through
@@ -148,6 +155,10 @@ Online play uses the network, NP and shadNet code of [shadPS4](https://github.co
 by **Awaken** ([BloodBorneButPc](https://github.com/Awakenchan/BloodBorneButPc)), whose online code
 bbport now uses (see [gpu/bbnet/SHADNET-PORT.md](gpu/bbnet/SHADNET-PORT.md)). Thanks to Wozzardman's
 [shadp2p](https://github.com/Wozzardman/shadp2p), which bbport's first online version was built on.
+
+Recomp Achievements (this fork) uses the SDK of [RecompAchievements](https://github.com/elripalda/RecompAchievements)
+by **elripalda** (`third_party/rl-achievements`, with its license), and the trophy list that the port already had.
+See [docs/ACHIEVEMENTS.md](docs/ACHIEVEMENTS.md).
 
 Seamless co-op is **BBSC: Yharnam Together** by **CLSAMG22** ([CLSAMG22/BBSC](https://github.com/CLSAMG22/BBSC),
 GPL-2.0): this port runs BBSC's game files, co-op event patcher and HUD with its own engine
