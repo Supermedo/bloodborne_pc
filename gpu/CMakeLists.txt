@@ -322,6 +322,19 @@ if (WIN32)
     file(GLOB BB_RUNTIME CONFIGURE_DEPENDS ../src/runtime*.c)
     file(GLOB BB_ATRAC9 CONFIGURE_DEPENDS ../third_party/LibAtrac9/C/src/*.c)
     add_library(atrac9 STATIC ${BB_ATRAC9})
+    # Recomp Achievements (third_party/rl-achievements): the SDK RecompLauncher's achievements use. Linked
+    # through bbgpu, so every target with the runtime gets it.
+    set(RLA ../third_party/rl-achievements/sdk)
+    file(GLOB RLA_RC CONFIGURE_DEPENDS ${RLA}/third_party/rcheevos/src/runtime/*.c
+        ${RLA}/third_party/rcheevos/src/util/*.c)
+    add_library(rl_achievements STATIC ${RLA}/src/rl_achievements.c ${RLA}/src/rl_ra.c ${RLA}/src/rl_ra_http.c
+        ${RLA}/third_party/cjson/cJSON.c ${RLA_RC})
+    target_include_directories(rl_achievements PUBLIC ${RLA}/include
+        PRIVATE ${RLA}/third_party/rcheevos/include ${RLA}/third_party/rcheevos/src ${RLA}/third_party/cjson)
+    target_compile_definitions(rl_achievements PRIVATE RC_DISABLE_LUA)
+    target_compile_options(rl_achievements PRIVATE -w)
+    set_target_properties(rl_achievements PROPERTIES C_STANDARD 11 INTERPROCEDURAL_OPTIMIZATION OFF)
+    target_link_libraries(bbgpu PUBLIC rl_achievements)
     target_compile_options(atrac9 PRIVATE -w)
     set_target_properties(atrac9 PROPERTIES C_STANDARD 99 INTERPROCEDURAL_OPTIMIZATION OFF)
     # Offline Chalice Glyphs (docs/LOCAL_CHALICE.md).

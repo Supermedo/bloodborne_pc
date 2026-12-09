@@ -80,6 +80,20 @@ fi
 # $ORIGIN/gpu: packaged copies keep the library next to the binary without patching it.
 gpu=(-Lout/gpu -lbbgpu -Wl,-rpath,'$ORIGIN/gpu' -Wl,-rpath,"$PWD/out/gpu" -rdynamic)
 runtime=(src/runtime*.c)
+# Recomp Achievements SDK (third_party/rl-achievements), compiled once without this project's -Werror policy.
+rla=third_party/rl-achievements/sdk
+rla_sources=("$rla"/src/rl_achievements.c "$rla"/src/rl_ra.c "$rla"/src/rl_ra_http.c "$rla"/third_party/cjson/cJSON.c
+            "$rla"/third_party/rcheevos/src/runtime/*.c "$rla"/third_party/rcheevos/src/util/*.c)
+if [[ ! -f out/librl_achievements.a || -n $(find "$rla" -newer out/librl_achievements.a -name '*.[ch]' -print -quit) ]]; then
+    rm -rf out/rla && mkdir -p out/rla
+    for source in "${rla_sources[@]}"; do
+        "$CC" -std=gnu11 -O2 -g -w -DRC_DISABLE_LUA -I"$rla/include" -I"$rla/third_party/rcheevos/include" \
+            -I"$rla/third_party/rcheevos/src" -I"$rla/third_party/cjson" -c "$source" \
+            -o "out/rla/$(basename "${source%.c}").o"
+    done
+    ar rcs out/librl_achievements.a out/rla/*.o
+fi
+gpu+=(out/librl_achievements.a)
 # Third-party decoders: compiled once, without this project's -Werror policy.
 atrac9=(third_party/LibAtrac9/C/src/*.c)
 if [[ ! -f out/libatrac9.a || -n $(find third_party/LibAtrac9/C/src -newer out/libatrac9.a -name '*.c') ]]; then

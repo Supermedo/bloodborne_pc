@@ -921,6 +921,7 @@ def main():
                    '--output-res', env.get('BB_OUTPUT_RES', ''),
                    '--patches-dir', env.get('BB_PATCHES_DIR', data / 'patches'),
                    '--patches-config', env.get('BB_PATCHES_CONFIG', data / 'patches.json'))
+        env['BB_CHEATS_FILE'] = str(out / 'cheats.txt')  # Recomp Achievements: cheats on make unlocks Casual
         frame_pacing(env, fps)
 
         # The in-game restart starts this script again once this process is gone.

@@ -183,6 +183,10 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint32
     pthread_mutex_unlock(&lock);
     printf("Runtime: save data '%s' mounted at %s (%s%s)\n",dir->data,result->point.data,
            exists ? "existing" : "created",(mode & MODE_RDONLY) ? ", read-only" : "");
+    /* Recomp Achievements: the first existing save of this run is a loaded save. Later mounts are autosaves
+     * during play, and an unlock right after one is a real one. */
+    static int loaded_once;
+    if (exists && !loaded_once) { loaded_once=1; runtime_achievements_loaded(); }
     return 0;
 }
 static ABI int32_t save_mount(const Mount1 *m, MountResult *result) {
