@@ -227,8 +227,6 @@ def remove_stale_views(out, game):
     into the game folder; mods.remove_overlay deletes the links, never what they point to."""
     import tempfile  # mods.py's game view for a drive without links (exFAT, FAT32)
     places = {Path(out).resolve(), Path(game).parent, Path(tempfile.gettempdir()) / 'bbport-game-view'}
-    if os.environ.get('RECOMPLAUNCHER') == '1':
-        places = {Path(out).resolve()}  # under RecompLauncher views are made in out only (mods.LAUNCHER)
     stale = [path for place in places if place.is_dir() for path in place.glob('mod-game-*')
              if path.is_dir() and not path.is_symlink() and not (hasattr(path, 'is_junction') and path.is_junction())]
     if not stale or game_running():
@@ -554,9 +552,7 @@ def system_view(game, view, system, out):
     game, made = Path(game), view is None
     if made:
         place = Path(out).resolve()
-        # Under RecompLauncher it stays in out: the files at the top (eboot.bin) are then copied in for this start.
-        if (os.name == 'nt' and place.drive.casefold() != game.drive.casefold()
-                and os.environ.get('RECOMPLAUNCHER') != '1'):
+        if os.name == 'nt' and place.drive.casefold() != game.drive.casefold():
             place = game.parent  # hard links reach one drive only (mods.build_overlay)
         place.mkdir(parents=True, exist_ok=True)
         view = Path(tempfile.mkdtemp(prefix='mod-game-', dir=place))
