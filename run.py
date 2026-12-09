@@ -220,15 +220,13 @@ def game_running():
     return result.returncode != 0 or b'bb-probe.exe' in result.stdout.lower()
 
 
-def remove_stale_views(out, game, local_only=False):
+def remove_stale_views(out, game):
     """The game views with mods (mods.py's mod-game-* folders in out or beside the game) that a
     game left behind when it did not end through run.py (ended in the Task Manager, the PC
     turned off): removed before a new one is made, while no other game runs. They hold links
     into the game folder; mods.remove_overlay deletes the links, never what they point to."""
     import tempfile  # mods.py's game view for a drive without links (exFAT, FAT32)
-    places = {Path(out).resolve()}
-    if not local_only:
-        places.update((Path(game).parent, Path(tempfile.gettempdir()) / 'bbport-game-view'))
+    places = {Path(out).resolve(), Path(game).parent, Path(tempfile.gettempdir()) / 'bbport-game-view'}
     stale = [path for place in places if place.is_dir() for path in place.glob('mod-game-*')
              if path.is_dir() and not path.is_symlink() and not (hasattr(path, 'is_junction') and path.is_junction())]
     if not stale or game_running():
@@ -645,7 +643,7 @@ def main():
     if note:
         print(note)
     data = Path(env.get('BB_DATA_DIR', PORT))
-    out = Path(env.get('BB_PREPARED_OUT', data / 'out'))
+    out = data / 'out'
     out.mkdir(parents=True, exist_ok=True)
     env.setdefault('BB_CONFIG', str(data / 'bbport.ini'))
     config = env['BB_CONFIG']
@@ -690,7 +688,7 @@ def main():
             digest = None  # prepare.py reports unreadable executables itself
         # Not the clean 1.09 eboot.bin (a 60 fps one, a patched one, one cut off): the clean one comes back when it
         # is still on this PC (clean_eboot.py), the other one is kept beside it.
-        if digest != CLEAN_IMAGE and env.get('BB_READ_ONLY_GAME') != '1' and not prepare_only:
+        if digest != CLEAN_IMAGE:
             try:
                 restored = restore_eboot(game)
             except Exception:  # a repair: never in the way of a start
@@ -707,7 +705,7 @@ def main():
     sys.path.insert(0, str(PORT / 'scripts'))
     from patches import (OUTPUT_SIZE, PATCH_GROUPS, game_app_version, group_list, hud_canvas,
                          image_groups, output_size, read_settings, ui_viewport)
-    remove_stale_views(out, original_game, local_only=env.get('BB_READ_ONLY_GAME') == '1' or prepare_only)
+    remove_stale_views(out, original_game)
     # Patches exist for game version 01.09 only (patches.py applies none to others): other
     # versions keep the game's 30 FPS timing and change resolutions live. Of a 01.09 eboot.bin,
     # only the groups of patches whose code is the 01.09 build's are applied (patches.py
@@ -932,7 +930,7 @@ def main():
                    '--patches-dir', env.get('BB_PATCHES_DIR', data / 'patches'),
                    '--patches-config', env.get('BB_PATCHES_CONFIG', data / 'patches.json'))
         if prepare_only:
-            progress(0.90, 'Game files prepared')
+            progress(1, 'Ready to play')
             return 0
         frame_pacing(env, fps)
 

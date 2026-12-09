@@ -9,7 +9,8 @@ Launcher options live in %APPDATA%/bbport-launcher/settings.json (RECOMPLAUNCHER
 RecompLauncher starts it).
 
 Frozen with PyInstaller (packaging/windows/package.sh) the same Bloodborne.exe also runs the
-game without the window (`--play`), run.py (`--run`) and the preparation scripts (`--script`),
+game without the window (`--play`), its preparation without the window (`--prepare`, RecompLauncher's setup
+step), run.py (`--run`) and the preparation scripts (`--script`),
 so a packaged port needs no Python installation.
 """
 import ctypes
@@ -7000,6 +7001,34 @@ def play_without_window(settings):
     return code
 
 
+def prepare_without_window(saved, game_dir):
+    """--prepare --game-dir=<folder> (RecompLauncher's setup step): the game folder saved as the launcher's Game
+    folder saves it, then run.py's preparation of the game without starting it (--prepare-only, with progress
+    lines). The same folder, prepared before: nothing to do, as run.py prepares again at every start."""
+    attach_stdio()
+    if not game_dir.strip():
+        print('--prepare needs --game-dir=<your Bloodborne game folder>.', file=sys.stderr)
+        return 2
+    game = os.path.abspath(game_dir)
+    if (os.path.normcase(os.path.abspath(saved.get('game_dir') or '')) == os.path.normcase(game)
+            and (DATA_DIR / 'out' / 'boot.bin').is_file()):
+        print('progress 1 Already set up', flush=True)
+        return 0
+    settings = {**APP_DEFAULTS, **saved, 'game_dir': game}
+    problem = start_problem(settings)
+    if problem:
+        print(problem[0], file=sys.stderr)
+        return 1
+    write_settings({**saved, 'game_dir': game})
+    values, _lines = load_ini(settings)
+    process = subprocess.Popen([*run_command(), '--prepare-only'], cwd=PORT_DIR, env=game_environment(settings, values),
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               creationflags=NO_WINDOW)
+    for raw in iter(process.stdout.readline, b''):
+        print(raw.decode('utf-8', errors='replace'), end='', flush=True)
+    return process.wait()
+
+
 def seamless_signed_in(settings):
     """Seamless co-op's sign-in: the SuperMedo account of the Online page (Launcher.play_seamless asks the same)."""
     return bool(str(settings.get('supermedo_npid') or '').strip() and settings.get('supermedo_pass'))
@@ -7353,10 +7382,6 @@ def restore_benchmark_backup(user):
 def main():
     global LANG
     args = sys.argv[1:]
-    if args[:1] in (['--prepare-content'], ['--recomplauncher-play']):
-        attach_stdio()
-        from bbport_recomplauncher import main as external_main
-        sys.exit(external_main(args, _ThisModule()))
     if args and args[0] in ('--run', '--script'):
         sys.exit(run_role(args))
     if args[:1] == ['--after'] and len(args) >= 2:
@@ -7377,6 +7402,9 @@ def main():
             updater.notice(_('An update is being installed. The launcher opens by itself when it is done.'), seconds=4)
         sys.exit(0)
     restore_benchmark_backup(Path(settings.get('user_dir') or DATA_DIR / 'user'))
+    if args[:1] == ['--prepare']:
+        sys.exit(prepare_without_window(saved, args[1][len('--game-dir='):] if args[1:2] and
+                                        args[1].startswith('--game-dir=') else ''))
     # Without a usable game folder there is nothing to play yet: open the launcher instead.
     page, failed, problem = 'play', None, None
     if '--play' in args and '--seamless' in args:
