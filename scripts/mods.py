@@ -15,6 +15,14 @@ import tempfile
 GAME_FOLDERS = {'action', 'chr', 'event', 'facegen', 'font', 'map', 'menu', 'movie', 'msg', 'mtd',
                 'obj', 'other', 'param', 'paramdef', 'parts', 'remo', 'script', 'sfx', 'shader',
                 'sound'}
+# Under RecompLauncher a game writes only in its own folders: the view is made in `out` only, never beside the
+# game or in the temporary folder. Where it cannot be linked there, the game starts without it (no_view).
+LAUNCHER = os.environ.get('RECOMPLAUNCHER') == '1'
+LAUNCHER_NOTE = 'Under RecompLauncher, mods need the game folder on the same drive as the install'
+
+
+class NoLinks(Exception):
+    pass
 
 
 def child(folder, name):
@@ -316,6 +324,8 @@ def build_overlay(game, out, mods, beside_game=True):
     out.mkdir(parents=True, exist_ok=True)
     if beside_game and os.name == 'nt' and out.drive.casefold() != game.drive.casefold():
         # Hard links only reach files on the same volume: the overlay goes beside the game.
+        if LAUNCHER:
+            raise NoLinks
         out = game.parent
     overlay = Path(tempfile.mkdtemp(prefix='mod-game-', dir=out))
     COPIES.update(folder=Path(out) / COPY_FOLDER, used=set(), made=0)
@@ -344,6 +354,16 @@ def build_overlay(game, out, mods, beside_game=True):
     except BaseException:
         remove_overlay(overlay)
         raise
+
+
+def no_view(args):
+    """Under RecompLauncher, no view where it cannot be linked in `out`. Asked with the port's own layers, it fails:
+    run.py then starts without Quit to Desktop and the HUD layout and asks again without them; asked so, the game
+    starts without mods."""
+    print(LAUNCHER_NOTE, file=sys.stderr)
+    if any(layer.is_dir() for layer in args.layer):
+        sys.exit(1)
+    print(args.game.resolve())
 
 
 def main():
@@ -381,12 +401,17 @@ def main():
     layers += last
     try:
         print(build_overlay(args.game, args.out, layers))
+    except NoLinks:
+        no_view(args)
     except OSError as error:
         # [WinError 1] "Incorrect function": without symlink rights a folder becomes a junction,
         # and junctions exist only on NTFS. A port on an exFAT or FAT32 drive (USB, external)
         # gets its game view in the system drive's temporary folder instead, which is NTFS.
         if os.name != 'nt' or getattr(error, 'winerror', None) != 1:
             raise
+        if LAUNCHER:
+            no_view(args)
+            return
         fallback = Path(tempfile.gettempdir()) / 'bbport-game-view'
         fallback.mkdir(parents=True, exist_ok=True)
         print(f'Mods: links are not supported on the drive of {args.out}; '
