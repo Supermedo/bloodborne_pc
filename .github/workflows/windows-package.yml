@@ -26,6 +26,11 @@ jobs:
     if: ${{ !inputs.diagnose_python }}
     runs-on: windows-latest
     timeout-minutes: 300
+    env:
+      # msys2-env.sh puts $MSYS2_ROOT/clang64/bin (default C:/msys64) first on PATH. On GitHub's runner C:\msys64 is
+      # another, preinstalled MSYS2: its tr, cp... mixed with the one setup-msys2 installs fail with exit code 127
+      # (and Python's "OSError: [Errno 22]" on a pipe). A folder that does not exist leaves PATH as it is.
+      MSYS2_ROOT: /nonexistent-msys2-root
     steps:
       - name: Get the code (with its submodules)
         uses: actions/checkout@v4
