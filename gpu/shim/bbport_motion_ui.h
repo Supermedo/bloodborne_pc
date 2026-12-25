@@ -6,7 +6,7 @@
 
 namespace MotionUi {
 enum TextId { Gpu, Vram, Features, Limits, Buffers };
-inline constexpr const char* languages[] = {"en", "ru", "ar", "es", "pt", "fr", "de", "it", "pl", "tr", "zh", "ja", "ko"};
+inline constexpr const char* languages[] = {"en", "ru", "ar", "es", "pt", "fr", "de", "it", "pl", "tr", "zh", "ja", "ko", "uk"};
 inline constexpr auto LanguageCount = sizeof(languages) / sizeof(languages[0]);
 inline constexpr const char* texts[][5] = {
     {"Object motion unavailable for this GPU/driver.", "Not available under 6 GB of video memory: textures need it more.", "Object motion unavailable: vertex shader stores/atomics missing.", "Object motion unavailable: required SSBO limits not met.", "Object motion unavailable: GPU buffer allocation failed."},
@@ -21,7 +21,8 @@ inline constexpr const char* texts[][5] = {
     {"Bu GPU/sürücü için nesne hareket vektörleri kullanılamıyor.", "6 GB altı video belleğinde kullanılamaz: dokuların ona daha çok ihtiyacı var.", "Nesne hareket vektörleri kullanılamıyor: köşe gölgelendiricisinde yazma/atomik işlemler eksik.", "Nesne hareket vektörleri kullanılamıyor: gerekli SSBO sınırları karşılanmıyor.", "Nesne hareket vektörleri kullanılamıyor: GPU tamponları ayrılamadı."},
     {"此 GPU/驱动不支持物体运动矢量。", "显存低于 6 GB 时不可用：纹理更需要这部分显存。", "物体运动矢量不可用：缺少顶点着色器写入/原子操作支持。", "物体运动矢量不可用：未满足所需的 SSBO 限制。", "物体运动矢量不可用：GPU 缓冲区分配失败。"},
     {"この GPU/ドライバーではオブジェクトのモーションベクトルを利用できません。", "ビデオメモリが 6 GB 未満では使用できません：テクスチャに必要です。", "オブジェクトのモーションベクトルを利用不可：頂点シェーダーの書き込み/アトミック操作に非対応。", "オブジェクトのモーションベクトルを利用不可：必要な SSBO の上限を満たしていません。", "オブジェクトのモーションベクトルを利用不可：GPU バッファーの確保に失敗。"},
-    {"이 GPU/드라이버에서 오브젝트 모션 벡터를 사용할 수 없습니다.", "비디오 메모리가 6GB 미만이면 사용할 수 없습니다: 텍스처에 더 필요합니다.", "오브젝트 모션 벡터 사용 불가: 버텍스 셰이더 쓰기/원자 연산 미지원.", "오브젝트 모션 벡터 사용 불가: 필요한 SSBO 한도 미충족.", "오브젝트 모션 벡터 사용 불가: GPU 버퍼 할당 실패."}
+    {"이 GPU/드라이버에서 오브젝트 모션 벡터를 사용할 수 없습니다.", "비디오 메모리가 6GB 미만이면 사용할 수 없습니다: 텍스처에 더 필요합니다.", "오브젝트 모션 벡터 사용 불가: 버텍스 셰이더 쓰기/원자 연산 미지원.", "오브젝트 모션 벡터 사용 불가: 필요한 SSBO 한도 미충족.", "오브젝트 모션 벡터 사용 불가: GPU 버퍼 할당 실패."},
+    {"Вектори руху об’єктів недоступні для цієї відеокарти/драйвера.", "Недоступно за обсягу відеопам’яті менше 6 ГБ: вона потрібніша текстурам.", "Вектори руху об’єктів недоступні: немає запису/атомарних операцій у вершинному шейдері.", "Вектори руху об’єктів недоступні: недостатні ліміти SSBO.", "Вектори руху об’єктів недоступні: не вдалося виділити буфери GPU."}
 };
 static_assert(sizeof(texts) / sizeof(texts[0]) == LanguageCount);
 inline const char* Text(TextId id) {

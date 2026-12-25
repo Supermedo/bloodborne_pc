@@ -46,7 +46,7 @@ class BackendSettingsTest(unittest.TestCase):
     def test_all_supported_languages_preserve_stored_selection(self):
         languages = {code for code, _ in launcher.UI_LANGUAGES if code}
         self.assertEqual(languages, set(translations.TRANSLATIONS))
-        self.assertEqual(len(languages), 13)
+        self.assertEqual(len(languages), 14)
         try:
             for language in languages:
                 launcher.LANG = language
