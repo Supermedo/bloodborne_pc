@@ -17,7 +17,8 @@
   ],
   "start": {
     "program": ["Bloodborne.exe"],
-    "args": ["--play"]
+    "args": ["--play"],
+    "opens": "game"
   },
   "prepare": {
     "program": ["Bloodborne.exe"],
@@ -25,7 +26,16 @@
     "label": "Checking and preparing Bloodborne",
     "done": ["{install}/out/boot.bin"]
   },
-  "system": { "windows": { "version": "10" } },
+  "system": {
+    "windows": { "version": "10", "graphics": { "vulkan": "1.3" } },
+    "minimum": {
+      "os": "Windows 10 (1903 or later) or Windows 11, 64-bit",
+      "cpu": "An Intel Core 4th generation (Haswell, 2013) or newer, or an AMD Ryzen",
+      "gpu": "A graphics card with Vulkan 1.3 and a current driver",
+      "ram": "About 6 GB of free memory (RAM + page file), 10 GB for 1440p or 4K output"
+    },
+    "notes": "Intel 2nd and 3rd generation (Sandy and Ivy Bridge) run with translated instructions, best effort; processors without AVX (many Pentium and Celeron models) cannot run it\nDLSS: NVIDIA GeForce RTX 20 series or newer"
+  },
   "folders": {
     "saves": [{ "path": "{install}/user/savedata" }]
   },
