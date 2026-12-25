@@ -22,8 +22,8 @@ https://nativeretro.com/
 - **Online play (beta):** messages, bloodstains and wandering ghosts from other hunters through
   [SuperMedo Server](https://bbport.de/server/), and bells and summons through a shadNet
   server (SupermMedos's public one by default).
-- **Launcher with every setting in one window**, in 13 languages: English, Arabic, Russian,
-  Spanish, Portuguese, French, German, Italian, Polish, Turkish, Chinese, Japanese, Korean.
+- **Launcher with every setting in one window**, in 14 languages: English, Arabic, Russian,
+  Ukrainian, Spanish, Portuguese, French, German, Italian, Polish, Turkish, Chinese, Japanese, Korean.
 - **Guided first start:** five steps check your game files (a clean 1.09 `eboot.bin`, a complete
   folder) and your PC before the first start, set the picture for your hardware and your goal,
   set up keyboard or controller, bring your character along and sign you in for online play.

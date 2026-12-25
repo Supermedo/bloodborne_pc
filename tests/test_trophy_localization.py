@@ -89,7 +89,7 @@ class TrophyLocalizationTests(unittest.TestCase):
         self.assertIn(time.strftime('%Y年%m月%d日', time.localtime(0)), text)
 
     def test_multilingual_trophy_translations_coverage(self):
-        supported_langs = ('zh', 'ru', 'ja', 'ko', 'de', 'fr', 'es', 'it', 'pt', 'pl', 'tr')
+        supported_langs = ('zh', 'ru', 'uk', 'ja', 'ko', 'de', 'fr', 'es', 'it', 'pt', 'pl', 'tr')
         for lang in supported_langs:
             table = launcher.bbport_lang.table(lang)
             for _id, name, description, _grade, _group in launcher.trophies.TROPHIES:
@@ -103,6 +103,7 @@ class TrophyLocalizationTests(unittest.TestCase):
         expected_gascoigne = {
             'zh': '加斯科因神父',
             'ru': 'Отец Гаскойн',
+            'uk': 'Отець Гаскойн',
             'ja': 'ガスコイン神父',
             'ko': '개스코인 신부',
             'de': 'Pater Gascoigne',
