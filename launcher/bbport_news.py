@@ -4,6 +4,7 @@ counts), and again from Help > What's new (and the Play page's "New in version" 
 NOTES holds each version's notice (what players must know or do, in every language: bbport_lang_news) and its changes (in English, like the
 release notes on GitHub). A version without notes shows nothing at start."""
 import bbport_theme as theme
+import bbport_two_play as two_play
 
 L = None  # bbport_launcher_win, set by bind()
 
@@ -530,6 +531,35 @@ NOTES['1.9.9'] = (
      ('Laptops', [
         "AMD processor with an NVIDIA card: the launcher turns off AMD's switchable-graphics Vulkan layer, which "
         'could hide the NVIDIA card ("no graphics card found").',
+     ])])
+NOTES['1.9.10'] = (
+    lambda: _('There are two buttons now. {original} is the port you know: nothing changes in it, and every other way '
+              'to start the game (Steam, shortcuts) uses it. {beta} starts a new engine that is still being tested. '
+              'Try it, and tell us with the {report} button how it runs on your PC.').format(**two_play.names()),
+    [('PLAY BETA (new)', [
+        'It starts a new engine for the game. It is a beta: please try it and tell us what you find.',
+        'On our weakest test PC (GTX 1650, 4 GB) it was about 12 % faster than PLAY ORIGINAL at the same spot (measured '
+        'against version 1.9.8.8). Other PCs can differ.',
+        'The first start prepares the graphics once. That can take one to three minutes.',
+        'It needs version 1.09 of the game, and 16 GB of RAM are recommended.',
+        'It has online messages, bloodstains, ghosts and chalice dungeons.',
+        'Co-op and invasions work, also together with players of PLAY ORIGINAL.',
+        'Not in it yet: Seamless co-op and frame generation. PLAY ORIGINAL has them.',
+        'It uses the same saves as PLAY ORIGINAL. The launcher backs them up before every start, and the '
+        'backup from before the first start of the BETA is kept (Saves page).',
+     ]),
+     ('PLAY ORIGINAL', [
+        'The port as it was in 1.9.9, with the same program files. Your settings, saves and mods stay as they are.',
+     ]),
+     ('Folder names', [
+        "Fixed: when the path of the port's or the game's folder had letters that the PC's Windows does not use "
+        '(Cyrillic, Polish, Arabic or Chinese ones on an English Windows, for example), the game did not start, and that '
+        "failed start could delete files of the port's folder. Now a start removes nothing but its own temporary folders.",
+     ]),
+     ('How to report', [
+        'Press Report beside the two buttons after the problem happened: it saves a zip and puts its summary in the '
+        'clipboard. Post both in Help & Support on forum.bbport.de, and say what you did and what you saw. The report '
+        'says by itself that it was the BETA.',
      ])])
 
 

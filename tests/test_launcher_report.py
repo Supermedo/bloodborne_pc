@@ -152,9 +152,11 @@ class ToolHintTests(unittest.TestCase):
     with the Windows events handed in (BBTOOL_EVENTS) instead of this PC's."""
     LOG_TIME = datetime.datetime(2026, 10, 21, 16, 49)
 
-    def hints(self, log, events=(), settings=None, version='1.9.4', ini='', gpu=''):
-        """hints.txt for this last_run.log; events: (Windows event id, seconds after the log's time) of bb-probe.exe;
-        ini: the port's bbport.ini; gpu: the card's name (BBTOOL_GPU) instead of this PC's."""
+    def hints(self, log, events=(), settings=None, version='1.9.4', ini='', gpu='', program='bb-probe.exe',
+              file='hints.txt'):
+        """hints.txt (or another `file` of the zip) for this last_run.log, None: there is none; events: (Windows event
+        id, seconds after the log's time) of `program`; ini: the port's bbport.ini; gpu: the card's name (BBTOOL_GPU)
+        instead of this PC's."""
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
@@ -166,12 +168,13 @@ class ToolHintTests(unittest.TestCase):
         if ini:
             (port / 'bbport.ini').write_text(ini, encoding='utf-8')
         path = port / 'user' / 'last_run.log'
-        path.write_text(log, encoding='utf-8')
-        os.utime(path, (self.LOG_TIME.timestamp(), self.LOG_TIME.timestamp()))
+        if log is not None:
+            path.write_text(log, encoding='utf-8')
+            os.utime(path, (self.LOG_TIME.timestamp(), self.LOG_TIME.timestamp()))
         (root / 'settings.json').write_text(json.dumps(settings or {}), encoding='utf-8')
         (root / 'events.json').write_text(json.dumps([
             {'Id': number, 'TimeCreated': (self.LOG_TIME + datetime.timedelta(seconds=seconds)).isoformat(),
-             'Properties': [{'Value': 'bb-probe.exe'}]} for number, seconds in events]), encoding='utf-8')
+             'Properties': [{'Value': program}]} for number, seconds in events]), encoding='utf-8')
         (root / 'out').mkdir()
         env = {**os.environ, 'BBTOOL': str(ROOT / 'packaging' / 'windows' / 'BB-Report-Tool.bat'),
                'BBTOOL_PORT': str(port), 'BBTOOL_SETTINGS': str(root / 'settings.json'), 'BBTOOL_VERSION': version,
@@ -184,7 +187,7 @@ class ToolHintTests(unittest.TestCase):
                        stdin=subprocess.DEVNULL, capture_output=True, timeout=300)
         archive, = (root / 'out').glob('BB-Report-*.zip')
         with zipfile.ZipFile(archive) as z:
-            return z.read('hints.txt').decode('utf-8-sig')
+            return z.read(file).decode('utf-8-sig')
 
     def test_a_log_ending_with_a_stall_is_no_freeze(self):
         hints = self.hints(NORMAL_RUN)
@@ -264,6 +267,63 @@ class ToolHintTests(unittest.TestCase):
         real = line.format(-1, 10054) + line.format(-1, 10060) + line.format(0, 0) + refused * 4
         self.assertIn('the server closed the co-op connection 3 times during this game',
                       self.hints(NORMAL_RUN + real, version='1.9.6'))
+
+    # PLAY BETA's log: the launcher's own lines, then the new engine's. Its harmless lines are never the error.
+    BETA_RUN = ('PLAY BETA: bin-new-engine\\bb-probe.exe\nGame: CUSA03173\n'
+                'new engine: a window of 1280x720\nnew engine: the new engine, beta 1\n'
+                "warning: libc: import '' is not in NID form; left 0\n"
+                "dxc: compiled the whole way (the quick way's was refused: fatal error: generated SPIR-V is invalid)\n")
+    CRASH = ('error: access violation at 0x7ff638671d03 (bb-engine.exe+0x231d03), reading 0xffffffffffffffff on thread '
+             '338060 "bbe gpu"')
+    BETA_CRASH = BETA_RUN + CRASH + ('\nerror:   rax 0x0000000000000000 rbx 0x0000000000000001\n'
+                                     'error:   stack +0x0010: 0x00007ff638671d03\n'
+                                     'new engine: the engine ended with -1073741819\n')
+
+    def summary(self, log, **more):
+        """report.txt, what players post: {name: what stands after it}, in the order of its lines."""
+        text = self.hints(log, version='1.9.10', file='report.txt', **more)
+        return {name.strip(): value for name, _colon, value in (line.partition(': ') for line in text.splitlines())}
+
+    def test_the_report_says_which_button_was_used(self):
+        for log, played in ((self.BETA_RUN, 'PLAY BETA (new engine)'), (NORMAL_RUN, 'PLAY ORIGINAL')):
+            summary = self.summary(log)
+            self.assertEqual((summary['Port version'], summary['Played']), ('1.9.10', played))
+            names = list(summary)
+            self.assertEqual(names[names.index('Port version') + 1], 'Played')
+            self.assertIn('(no error at the end of the log)', summary['Log'])
+            self.assertEqual(summary['Last error'], '-')
+        self.assertNotIn('Played', self.summary(None))
+
+    def test_a_crash_of_the_beta(self):
+        summary = self.summary(self.BETA_CRASH, events=[(1000, 0)], program='bb-engine.exe')
+        self.assertEqual(summary['Played'], 'PLAY BETA (new engine)')
+        self.assertEqual(summary['Last error'], self.CRASH)  # not the lines with its details
+        self.assertTrue(summary['Log'].endswith(' MB (the BETA ended with an error, code 0xC0000005)'), summary['Log'])
+        self.assertIn('bb-engine.exe crashed', summary['Win crashes'])
+
+    def test_a_beta_that_could_not_start(self):
+        summary = self.summary(self.BETA_RUN + 'error: this card has no Vulkan 1.3\n'
+                               'new engine: the engine ended with 77\n')
+        self.assertTrue(summary['Log'].endswith(' MB (the BETA could not start)'), summary['Log'])
+        self.assertEqual(summary['Last error'], 'error: this card has no Vulkan 1.3')
+        # Nothing of it started: only the launcher's own lines are there, and they name the cause.
+        summary = self.summary("PLAY BETA: bin-new-engine\\bb-probe.exe\nPermissionError: [WinError 32] 'out'\n")
+        self.assertEqual((summary['Played'], summary['Last error']),
+                         ('PLAY BETA (new engine)', "PermissionError: [WinError 32] 'out'"))
+
+    def test_the_last_start_of_a_beta_counts(self):
+        again = self.BETA_RUN + 'new engine: the engine ended with 75\n' + self.BETA_RUN.split('CUSA03173\n')[1]
+        summary = self.summary(again + 'new engine: the engine ended with 0\n')
+        self.assertIn('(no error at the end of the log)', summary['Log'])
+        self.assertEqual((summary['Played'], summary['Last error']), ('PLAY BETA (new engine)', '-'))
+        summary = self.summary(again + 'new engine: the engine ended with 3\n')
+        self.assertIn('(the BETA ended with an error, code 3)', summary['Log'])
+
+    def test_a_file_of_the_game_that_is_cut_off(self):
+        line = "the game's file dvdroot_ps4/chr/c2020.chrbnd.dcx is cut off: it has 4096 bytes of 8813.\n"
+        said = "- Log: the game's file dvdroot_ps4/chr/c2020.chrbnd.dcx is cut off (4096 of 8813 bytes)"
+        self.assertIn(said, self.hints(self.BETA_RUN + line))
+        self.assertNotIn('is cut off', self.hints(NORMAL_RUN + line))  # the new engine's line only
 
 
 if __name__ == '__main__':

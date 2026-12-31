@@ -157,6 +157,15 @@ elif [[ -f out/bbsc/bbsc-launch.exe ]]; then
     cp -r out/bbsc "$dest/bbsc"
 fi
 if [[ -d fsr4_shaders ]]; then cp -r fsr4_shaders "$dest/"; fi
+# PLAY BETA (launcher/bbport_two_play.py): the new engine, a program of its own made elsewhere. BB_NEW_ENGINE names its
+# folder (bb-probe.exe, engine.ini, engine\). Without it the launcher has its one PLAY.
+if [[ -n ${BB_NEW_ENGINE:-} ]]; then
+    [[ -f $BB_NEW_ENGINE/bb-probe.exe ]] || { echo "No bb-probe.exe in BB_NEW_ENGINE ($BB_NEW_ENGINE)" >&2; exit 1; }
+    mkdir -p "$dest/bin-new-engine"
+    cp -r "$BB_NEW_ENGINE/." "$dest/bin-new-engine/"
+else
+    echo "BB_NEW_ENGINE is not set: no PLAY BETA in this package" >&2
+fi
 # DLSS (NVIDIA RTX): the MSVC-built bridge and NVIDIA's runtime, next to bb-probe.exe
 # (packaging/windows/build_dlss.sh). Without them the DLSS option stays unavailable.
 if [[ -f out/bbport_dlss.dll && -f out/nvngx_dlss.dll ]]; then
@@ -197,6 +206,15 @@ done
 find "$dest" -name __pycache__ -prune -exec rm -r {} +
 # The program files of this version (bbport-files.json): run.py and Help find mixed versions with it.
 out/pyenv/Scripts/python.exe scripts/package_files.py --write "$dest" "$(sed -n "s/^VERSION = '\(.*\)'$/\1/p" launcher/bbport_launcher_win.py)"
+if [[ -d $dest/bin-new-engine ]]; then  # its programs belong to this version as well
+    out/pyenv/Scripts/python.exe -c 'import json, sys; from pathlib import Path; sys.path.insert(0, "scripts")
+from package_files import MANIFEST, SKIP, digest
+port = Path(sys.argv[1]); listed = json.loads((port / MANIFEST).read_text(encoding="utf-8"))
+for path in sorted((port / "bin-new-engine").rglob("*")):
+    if path.suffix.lower() in (".exe", ".dll") and not path.name.lower().startswith(SKIP):
+        listed["files"][path.relative_to(port).as_posix()] = digest(path)
+(port / MANIFEST).write_text(json.dumps(listed, indent=1) + "\n", encoding="utf-8")' "$dest"
+fi
 mkdir -p dist
 # Publish this source archive alongside the Windows ZIP; SOURCE.txt names both the
 # companion archive and its original download. Keep it outside the playable folder.

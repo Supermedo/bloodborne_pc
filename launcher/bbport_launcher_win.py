@@ -11,8 +11,12 @@ Frozen with PyInstaller (packaging/windows/package.sh) the same Bloodborne.exe a
 game without the window (`--play`), run.py (`--run`) and the preparation scripts (`--script`),
 so a packaged port needs no Python installation.
 """
+import codecs
 import ctypes
+import errno
+import functools
 import gc
+import io
 import json
 import os
 from pathlib import Path
@@ -42,7 +46,7 @@ PATCH_VERSION = '01.09'
 MAX_LOG_LINES = 6000
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 # This build; GitHub release tags are windows-v<VERSION>.
-VERSION = '1.9.9'
+VERSION = '1.9.10'
 # A beta of VERSION (its number), or 0: shown as 'v1.9.5 beta 1', and the release of VERSION itself is
 # offered as its update.
 BETA = 0
@@ -129,14 +133,27 @@ class LossyStream:
     """Output whose reader may be gone (a launcher that was closed): on Windows a write to such a
     pipe fails with OSError [Errno 22], which stopped the game while it was being prepared."""
 
-    def __init__(self, stream):
-        self.stream = stream
+    def __init__(self, stream, mark=b''):
+        self.stream, self.mark = stream, mark
 
     def write(self, text):
         try:
             return self.stream.write(text)
+        except UnicodeEncodeError:
+            return self.write_names(text)
         except (OSError, ValueError):
             return len(text)
+
+    def write_names(self, text):
+        """A folder or file name with letters this PC's code page does not have (Cyrillic, Arabic, Chinese or ł on a
+        western Windows), in UTF-8 as the launcher reads its log. It was dropped here: also the path of the game's
+        view, which mods.py prints for run.py (mark: ScriptOutput)."""
+        try:
+            self.stream.flush()
+            self.stream.buffer.write(self.mark + text.replace('\n', os.linesep).encode('utf-8', 'surrogatepass'))
+        except (OSError, ValueError, AttributeError):
+            pass
+        return len(text)
 
     def flush(self):
         try:
@@ -148,9 +165,60 @@ class LossyStream:
         return getattr(self.stream, name)
 
 
+class ScriptOutput(io.TextIOWrapper):
+    """io.TextIOWrapper in run.py's process. run.py reads a script's output in the PC's code page (run_script); behind
+    the UTF-8 mark it is a path from LossyStream.write_names."""
+
+    def __init__(self, buffer, encoding=None, errors=None, *rest, **options):
+        if encoding is None and isinstance(buffer, io.BytesIO) and buffer.getvalue().startswith(codecs.BOM_UTF8):
+            encoding, errors = 'utf-8-sig', 'surrogatepass'
+        super().__init__(buffer, encoding, errors, *rest, **options)
+
+
+def made_by_a_start(path):
+    """Whether `path` is a folder that a start makes, the only kind it may remove again: one in out, a copy of the saves
+    (run.py backup_saves), a view of the game (mods.py), each by its place and the view also by its name. Never a link,
+    and never a folder that is or holds the port's, the game's, the saves', the mods' or the current one. In doubt: no."""
+    try:
+        folder, env = Path(path), os.environ
+        real, out = folder.resolve(), (DATA_DIR / 'out').resolve()
+        game = Path(env['BB_GAME_DIR']).resolve() if env.get('BB_GAME_DIR') else PORT_DIR  # run.py: beside the port
+        saves_dir = Path(env.get('BB_USER_DIR') or DATA_DIR / 'user').resolve()
+        own = [PORT_DIR, DATA_DIR, out, game, saves_dir, DATA_DIR / 'mods', Path.cwd(),
+               *(Path(env[name]) for name in ('BB_GPU_USER_DIR', 'BB_MODS_DIR') if env.get(name))]
+        if bbport_yharnam.is_link(folder) or any(kept.resolve().is_relative_to(real) for kept in own):
+            return False
+        if real.parent == out:
+            return True
+        if folder.parent.name == 'save-backups':
+            return folder.parent.parent.resolve().is_relative_to(saves_dir)
+        views = (game.parent, (Path(tempfile.gettempdir()) / 'bbport-game-view').resolve())
+        return folder.is_absolute() and bool(re.fullmatch(r'mod-game-\w{8}', real.name)) and real.parent in views
+    except (OSError, ValueError):
+        return False
+
+
+def guard_clean_up():
+    """For run.py and its scripts: shutil.rmtree removes nothing but made_by_a_start. When the path of the game's view
+    was lost (LossyStream.write_names), run.py took the current folder for it, and the clean-up at the end of the start
+    emptied that one: the port's, with the saves in it."""
+    remove = shutil.rmtree
+
+    @functools.wraps(remove)
+    def rmtree(path, ignore_errors=False, *rest, **options):
+        if made_by_a_start(path):
+            return remove(path, ignore_errors, *rest, **options)
+        print(f'Clean-up: {str(path)!r} is not a folder this start made, so it stays')
+        if not ignore_errors:
+            raise PermissionError(errno.EPERM, 'not made by this start', str(path))
+        return None
+    shutil.rmtree = rmtree
+
+
 def run_role(argv):
     """--run [args]: run.py; --script <file> [args]: a preparation script. Returns an exit code."""
     attach_stdio()
+    guard_clean_up()
     for stream in (sys.stdout, sys.stderr):  # keep messages in order with the game's output
         try:
             stream.reconfigure(line_buffering=True)
@@ -159,9 +227,13 @@ def run_role(argv):
     sys.stdout, sys.stderr = LossyStream(sys.stdout), LossyStream(sys.stderr)
     if argv[0] == '--script':
         path, sys.argv = argv[1], argv[1:]
+        if Path(path).name == 'mods.py':  # prints the path of the game's view for run.py
+            sys.stdout.mark = codecs.BOM_UTF8
     else:
         path = str(PORT_DIR / 'run.py')
         sys.argv = [path, *argv[1:]]
+        io.TextIOWrapper = ScriptOutput
+        two_play.steer(PORT_DIR)  # a start with PLAY BETA; any other as it was
     try:
         runpy.run_path(path, run_name='__main__')
     except SystemExit as stop:
@@ -288,6 +360,7 @@ import bbport_lang_audit5  # noqa: E402,F401 (Help's new order: asking for help 
 import bbport_lang_audit8  # noqa: E402,F401 (sharpening with FSR 4, achievements from another installation)
 import bbport_lang_news  # noqa: E402,F401 (the What's new window)
 import bbport_lang_readouts  # noqa: E402,F401 (the FPS counter's lines)
+import bbport_lang_two_play  # noqa: E402,F401 (PLAY BETA and PLAY ORIGINAL)
 import bbport_lang_ko  # noqa: E402,F401 (Korean over the other tables)
 # Last of the texts: this and bbport_lang_ko build bbport_lang's tables (table()) to add their own, so a module
 # registering EXTRA_TRANSLATIONS after them would not be in them.
@@ -316,6 +389,7 @@ import bbport_trophies as trophies  # noqa: E402
 import bbport_theme as theme  # noqa: E402
 import bbport_tls  # noqa: E402 (every HTTPS request: no expired certificates of the stores, Windows' trust)
 import bbport_update as updater  # noqa: E402 (the launcher's own update: checked, swapped in by renaming)
+import bbport_two_play as two_play  # noqa: E402 (PLAY BETA and PLAY ORIGINAL, with the new engine beside bin)
 from bbport_trophy_icons import TrophyIcons  # noqa: E402
 from bbport_input_config import (STICK_OUTPUTS, OUTPUT_LABELS, ACTION_GROUPS, SLOTS, keysym_to_name,
                                   button_num_to_name, input_ini_path, load_input_ini, reserved_keys,
@@ -1343,7 +1417,8 @@ BBSC_SCRIPT_VARIABLES = ('BB_PROBE', 'BBSC_EMULATOR', 'BB_ONLINE', 'BB_SHADNET_S
                          'BB_SHADNET_NPID', 'BB_SHADNET_PASSWORD', 'BB_COMMUNITY_SERVER', 'BB_USER_NAME')
 
 
-def game_environment(s, graphics=None):
+def game_environment(s, graphics=None, engine=None):
+    """The game's environment for these settings. `engine`: whose button was pressed (bbport_two_play.choose)."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(('BB_FG_', 'BB_FG401_'))}
     # BBSC's own "OPEN BBPORT LAUNCHER + BBSC" (tools/play-bbport.ps1) opens this launcher with
     # BBSC as the game program and its server: kept for a start on that server only (the shadNet
@@ -1407,6 +1482,7 @@ def game_environment(s, graphics=None):
         if '=' in item:
             key, value = item.split('=', 1)
             env[key] = value
+    two_play.choose(env, engine, PORT_DIR)
     # run.py refreshes these derived values from the shared file on every start,
     # including an in-game restart. The saved preference remains independent of
     # whether the current upscaler/object-motion selection can use the cache.
@@ -1505,6 +1581,9 @@ def nav_plan(room, savings, count, group, px, steps=(37, 26, 23, 22)):
 
 
 class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.SearchMixin, bbport_pad.PadMixin):
+    play_pair = None  # play_button as PLAY BETA and PLAY ORIGINAL (bbport_two_play), with the new engine there
+    engine = None  # whose button started the last game (bbport_two_play.BETA, ORIGINAL)
+
     def __init__(self, root, tk, ttk, filedialog, messagebox):
         self.tk, self.ttk, self.filedialog, self.messagebox = tk, ttk, filedialog, messagebox
         self.root = root
@@ -2251,7 +2330,11 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
         bar.pack(fill='x', side='bottom')
         bar.pack_propagate(False)
         tk.Frame(right, bg=LINE, height=1).pack(fill='x', side='bottom')
-        self.play_button = ttk.Button(bar, text=_('PLAY', 'ИГРАТЬ'), style='Play.TButton', command=self.play)
+        if two_play.new_engine(PORT_DIR):
+            self.play_button = self.play_pair = two_play.PlayButtons(bar, px, self.play, self.stop, BG)
+            bar.configure(height=px(two_play.BAR_HEIGHT))
+        else:
+            self.play_button = ttk.Button(bar, text=_('PLAY', 'ИГРАТЬ'), style='Play.TButton', command=self.play)
         self.play_button.pack(side='right', padx=(px(10), px(24)))
         # Stop only while the game runs (beside Play, game_running): a greyed-out button the rest of the time
         self.stop_button = ttk.Button(bar, text=_('Stop', 'Остановить'), style='Bar.TButton', command=self.stop,
@@ -5850,9 +5933,12 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
         except (OSError, ValueError, ImportError):
             return names
 
-    def play(self):
+    def play(self, engine=None):
+        """Starts the game. `engine`: whose button was pressed (bbport_two_play). Every other start (the setup guide's
+        PLAY, the one after a sign-in) is the original engine's."""
         if self.process or self.fsr411_downloading or self.update_installing():
             return
+        beta = bool(self.play_pair) and engine == two_play.BETA
         if game_underway():
             # Started from Steam, a shortcut or the in-game restart: its window comes to the front instead of a
             # second game on the same saves.
@@ -5863,6 +5949,15 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
                           'на передний план.') + '\n')
             self.status.configure(text=_('The game is running.', 'Игра запущена.'), fg=GOLD)
             return
+        if beta:
+            refusal = two_play.refusal(self.var('game_dir', 'app').get())
+            if refusal:
+                self.messagebox.showinfo('Bloodborne', refusal)
+                return
+            if not self.app.get('beta_told'):  # once, before its first start: what it is and what it cannot do
+                if not two_play.ask(self):
+                    return
+                self.app['beta_told'] = True
         online, npid = self.var('online', 'app'), self.var('online_npid', 'app')
         if not online.get() and self.account_name():
             choice = self.messagebox.askyesnocancel(
@@ -5904,7 +5999,7 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
             self.var('output_res', 'ini').set(display.size_text(self.game_monitor_size()))
         if not self.save_settings():
             return
-        if self.ini.get('upscaler') in ('fsr411', 'fsr412'):
+        if self.ini.get('upscaler') in ('fsr411', 'fsr412') and not beta:  # the new engine takes FSR 3.1 instead
             self.fsr411_support = bbport_fsr41.query(PORT_DIR,
                 bbport_fsr411.environment(PORT_DIR, self.app), refresh=True)
             status = self.fsr41_status(self.ini['fsr411_backend'])
@@ -5926,6 +6021,8 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
         if not self.preflight():  # bbport_help: a start that would fail for a reason the player can fix
             return
         self.set_log('')
+        if beta:
+            self.append(two_play.LOG_LINE + '\n')
         for line in textfile.REPAIRS:  # what was repaired since the last start: in this one's log
             self.append(line + '\n')
         textfile.REPAIRS.clear()
@@ -5940,10 +6037,18 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
                                                      'be used. Export the save with Apollo Save Tool on the PS4 '
                                                      'instead.') + '\n\n' + encrypted)
         start = {**self.app, 'online': False} if offline_once else self.app  # the settings of this one start
-        self.auto_backup(start)
+        if beta and start.get('online_pool') == 'seamless':
+            start = {**start, 'online_pool': 'supermedo'}  # Seamless co-op is the original engine's only
+        self.auto_backup(start, beta)
+        if self.app.get('beta_told') and not beta and not plays_seamless(start):  # the BETA may have written the save
+            line = two_play.completed_save(saves_user_dir(start), self.app['game_dir'])
+            if line:
+                self.append(line + '\n')
+        self.engine = (two_play.BETA if beta else two_play.ORIGINAL) if self.play_pair else None
         self.remember_game_start()
         try:
-            self.process = subprocess.Popen(run_command(), cwd=PORT_DIR, env=game_environment(start, self.ini),
+            self.process = subprocess.Popen(run_command(), cwd=PORT_DIR,
+                                            env=game_environment(start, self.ini, self.engine),
                                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                             stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
         except OSError as error:
@@ -5954,9 +6059,12 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
         self.placer = display.Placer(self.app, display.parse_size(self.ini.get('output_res')) or (1920, 1080)).start()
         threading.Thread(target=self.read_output, args=(self.process, self.log.get('1.0', 'end-1c')),
                          daemon=True).start()
-        self.play_button.configure(state='disabled')
-        self.stop_button.configure(state='normal')
-        self.stop_button.pack(side='right', after=self.play_button)
+        if self.play_pair:
+            self.play_pair.running(self.engine)  # the pressed one is Stop now
+        else:
+            self.play_button.configure(state='disabled')
+            self.stop_button.configure(state='normal')
+            self.stop_button.pack(side='right', after=self.play_button)
         self.refresh_fsr411()
         self.status.configure(text=_('Preparing the game; it opens in its own window…',
                                      'Подготовка игры; она откроется в своём окне…'), fg=GOLD)
@@ -5965,15 +6073,21 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
         elif self.setting('on_play') == 'minimize':
             self.root.after(5000, lambda: self.process and self.root.state() == 'normal' and self.minimize())
 
-    def auto_backup(self, start=None):
+    def auto_backup(self, start=None, beta=False):
         """Before a start: the saves backed up when they changed since the last backup (never in the way). `start`:
-        that start's settings, so the saves it plays are the ones backed up (offline this once: the normal ones)."""
-        if not self.app.get('auto_backup', True):
+        that start's settings, so the saves it plays are the ones backed up (offline this once: the normal ones).
+        `beta`: a start of the new engine, always backed up; the backup before its first one has a name, so later
+        ones never push it out."""
+        if not self.app.get('auto_backup', True) and not beta:
             return
-        notes = []
+        notes, user = [], saves_user_dir(start) if start else self.save_user_dir()
         try:
-            made = saves.auto_backup(saves_user_dir(start) if start else self.save_user_dir(), self.app['game_dir'],
-                                     notes=notes)
+            if beta and not self.app.get('beta_backup'):
+                made = saves.backup(user, self.app['game_dir'], reason='auto',
+                                    label=_('Before the first start of the BETA'))
+                self.app['beta_backup'] = True
+            else:
+                made = saves.auto_backup(user, self.app['game_dir'], notes=notes)
         except OSError as error:
             self.append(_('The automatic backup of the saves failed: {}').format(error) + '\n')
             return
@@ -6121,6 +6235,8 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
             self.reported(self.window_left, placer.last)
         self.stop_button.configure(state='disabled')
         self.stop_button.pack_forget()
+        if self.play_pair:
+            self.play_pair.ended()
         self.reported(self.refresh_status)
         reopen = self.setting('reopen_after_game')
         if self.hidden:
@@ -6131,7 +6247,7 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
             # Back (asked for, or it stopped with an error: then with its log).
             self.hidden = False
             self.bring_back()
-            if code != 0:
+            if code != 0 and not (self.engine == two_play.BETA and code == two_play.TOLD):
                 self.show('log')
         elif reopen:
             self.bring_back()
@@ -6156,6 +6272,8 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
                         if text in item and topic not in notices]
         elif 'Runtime: trophy ' in item:
             self.trophies_changed(self.tracker.observe(item))
+        elif self.engine == two_play.BETA and item.startswith(two_play.OUTPUT):  # the new engine has started
+            self.status.configure(text=_('The game is running.', 'Игра запущена.'), fg=GOLD)
 
     def stop(self):
         if self.job:
@@ -6487,9 +6605,12 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
         if self.game_running():
             self.messagebox.showinfo('Bloodborne', _('Close the game first: it uses the shader cache while it runs.'))
             return
-        cache = cache_folder(self.app) / 'cache'
         left = []
-        if cache.exists():
+        for cache in dict.fromkeys((cache_folder(self.app) / 'cache', cache_folder(self.app) / two_play.CACHE,
+                                    saves_folder(self.app) / two_play.CACHE)):  # both engines'
+            if not cache.exists():
+                continue
+
             def failed(_function, _path, error):
                 left.append(error_text(error[1] if isinstance(error, tuple) else error))
             if sys.version_info >= (3, 12):
@@ -6963,6 +7084,9 @@ def play_without_window(settings):
             saves.auto_backup(saves_user_dir(settings), settings['game_dir'], notes=notes)
         except OSError:
             pass  # never in the way of a start
+    if settings.get('beta_told') and not plays_seamless(settings):  # the BETA may have written the save
+        line = two_play.completed_save(saves_user_dir(settings), settings['game_dir'])
+        notes += [line] if line else []
     placer = display.Placer(settings, display.parse_size(values.get('output_res')) or (1920, 1080)).start()
     if graphics.get('upscaler') in ('fsr411', 'fsr412'):
         env = bbport_fsr411.environment(PORT_DIR, settings)
@@ -7314,6 +7438,7 @@ bbport_search.bind(_ThisModule())
 bbport_pad.bind(_ThisModule())
 bbport_tls.bind(_ThisModule())
 updater.bind(_ThisModule())
+two_play.bind(_ThisModule())
 
 
 def restore_benchmark_backup(user):

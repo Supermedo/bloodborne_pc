@@ -64,6 +64,7 @@ https://nativeretro.com/
 - **Add to Steam** puts the game in your Steam library in one click.
 - **`Play Bloodborne.exe`** starts the game straight away with your saved settings (good for a
   desktop shortcut).
+- **PLAY BETA:** a second button for a new engine that is still being tested ([PLAY BETA](#play-beta)).
 - **Controller and keyboard**, an in-game settings menu (Insert or L3+R3), name entry on
   screen, a desktop shortcut, and a button to clear the shader cache.
 - **Keyboard and mouse:** remap keys and buttons on the Controls page (up to three per action), key combinations such as
@@ -91,7 +92,7 @@ Nothing else to install: everything the game needs is in the zip.
    and unpack it anywhere.
 2. Start `Bloodborne.exe`. The first time, a short guide checks your game folder (the one
    with `eboot.bin`) and your PC, and sets the picture for your hardware.
-3. Press **PLAY**.
+3. Press **PLAY** in the guide, later **PLAY ORIGINAL** in the launcher.
 
 **DLC.** The Game of the Year editions (CUSA03179 US, CUSA03173 EU, CUSA03014 JP, CUSA03023
 Asia) already have The Old Hunters. With a base-game dump (US CUSA00900, EU CUSA00207, ...),
@@ -110,6 +111,30 @@ touchpad half (gestures / key items), Back alone the left half.
 The keyboard now works together with a connected controller instead of only without one.
 All of this is configurable in `input.ini` (shadPS4's input config syntax: a Bloodborne file
 made for shadPS4 can be copied over it), including mouse look: see [docs/INPUT.md](docs/INPUT.md).
+
+## PLAY BETA
+
+The launcher has two buttons. **PLAY ORIGINAL** starts the port as it always was, and so do
+`Play Bloodborne.exe`, Steam and shortcuts. **PLAY BETA** starts a new engine that is still being
+tested:
+
+- On our weakest test PC (GTX 1650, 4 GB) it was about 12 % faster than PLAY ORIGINAL at the same spot
+  (measured against version 1.9.8.8). Other PCs can differ.
+- The first start prepares the graphics once. That can take one to three minutes.
+- It needs version 1.09 of the game.
+- It needs more memory than PLAY ORIGINAL: 16 GB of RAM are recommended.
+- Online messages, bloodstains, ghosts and chalice dungeons work.
+- Co-op (Beckoning Bell, Small Resonant Bell) and invasions (Sinister Resonant Bell) work, also
+  together with players of PLAY ORIGINAL.
+- It has AMD FSR too: FSR 3.1 on every graphics card, FSR 4.1 on Radeon RX 6000 and newer. On other
+  cards the FSR 4 choices use FSR 3.1.
+- Seamless co-op and frame generation do not work in it yet. Use **PLAY ORIGINAL** for them.
+- Both use the same saves. The launcher backs them up before every start, and the backup from before
+  the first start of the BETA is kept (Saves page).
+
+When something goes wrong, press **Report** beside the two buttons: it saves a zip and puts its
+summary in the clipboard. Post both in a new topic in
+[Help & Support](https://forum.bbport.de/t/help-support) and say what you did and what you saw.
 
 ## Known issues
 
@@ -182,4 +207,5 @@ The port's own code is GNU GPL v2 or later ([LICENSE](LICENSE)). Some parts are 
 the FSR 4.1 launcher files (`launcher/bbport_fsr41*.py`, `launcher/bbport_fsr412.py`,
 `launcher/bbport_driver_runtime.py`). The program built from them together is therefore distributed
 under the GNU GPL v3 or later (`licenses\GPL-3.0.txt` in the download). Third-party components keep their own
-licenses (see `licenses\` in the download).
+licenses (see `licenses\` in the download). The new engine of PLAY BETA (`bin-new-engine\` in the download) is a
+separate program and not part of this source; the licenses of what it uses are in its `engine\licenses\`.

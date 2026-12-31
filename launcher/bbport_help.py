@@ -17,6 +17,7 @@ import webbrowser
 from pathlib import Path
 
 import bbport_theme as theme
+import bbport_two_play as two_play
 import bbport_lang_motion as motion_text
 
 L = None  # bbport_launcher_win, set by bind()
@@ -1226,6 +1227,9 @@ class HelpMixin:
                                             _(why) + '\n\n' + _('Show the fix?')):
                     self.open_topic(topic)
             return
+        beta = getattr(self, 'engine', None) == two_play.BETA
+        if beta and code == two_play.TOLD:
+            return
         # A Windows exception code the way helpers know it: 0xC0000005, not 3221225477.
         shown = f'0x{code & 0xffffffff:08X}' if code < 0 or code > 255 else code
         try:
@@ -1233,9 +1237,16 @@ class HelpMixin:
             text = log.read_text(encoding='utf-8', errors='replace')[-400_000:]
         except OSError:
             text = ''
-        topics = hints_for_game(text, self.app.get('game_dir'))
+        if beta:
+            topics = two_play.topics(log) + hints_for_game(two_play.before_it(log), self.app.get('game_dir'))
+        else:
+            topics = hints_for_game(text, self.app.get('game_dir'))
         if not topics:
-            if always:
+            if beta and shown != code:  # it crashed; what it says itself comes with a small code
+                self.messagebox.showinfo('Bloodborne', _(
+                    'The new engine stopped with an error (code {code}).\n\n{original} starts the port you know. Please '
+                    'tell us with the {report} button: it saves what happened.').format(code=shown, **two_play.names()))
+            elif always:
                 self.messagebox.showinfo('Bloodborne', _('The game ended with an error (code {}). Help has the checks, '
                                                          'and "Save a report" makes the zip to attach when you ask for '
                                                          'help.').format(shown))

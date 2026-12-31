@@ -23,6 +23,9 @@ Starting
   graphics card and FSR 4 assets. The pages marked EXPERT in the side bar (All graphics, Game
   files, Cheats, Your PC, Advanced) appear with the "Expert view" switch at its bottom; the game
   folder can be changed later on "Game files".
+- The launcher has two buttons. PLAY ORIGINAL starts the port as it always was. PLAY BETA starts
+  a new engine that is still being tested (see "PLAY BETA" below). Play Bloodborne.exe, Steam and
+  shortcuts start what PLAY ORIGINAL starts.
 - Play Bloodborne.exe starts the game straight away with the settings saved in the launcher,
   without opening it. Set things up once in Bloodborne.exe, then use Play Bloodborne.exe (or a
   shortcut to it, or "Add to Steam" on "Launcher customization"). If no game folder is chosen
@@ -43,6 +46,25 @@ Starting
   Q Triangle, 1/3 L1/R1, R/F L2/R2, Z/C L3/R3, I/K/J/L d-pad, Enter Options, Tab touchpad
   (left half), Backspace touchpad (right half). Xbox controllers: Back + d-pad left/right clicks
   the left/right touchpad half (gestures / key items), Back alone the left half.
+
+PLAY BETA (a new engine, in testing)
+- On our weakest test PC (GTX 1650, 4 GB) it was about 12 % faster than PLAY ORIGINAL at the
+  same spot (measured against version 1.9.8.8). Other PCs can differ.
+- The first start prepares the graphics once. That can take one to three minutes.
+- It needs version 1.09 of the game.
+- It needs more memory than PLAY ORIGINAL: 16 GB of RAM are recommended.
+- Online messages, bloodstains, ghosts and chalice dungeons work.
+- Co-op (Beckoning Bell, Small Resonant Bell) and invasions (Sinister Resonant Bell) work, also
+  together with players of PLAY ORIGINAL.
+- It has AMD FSR too: FSR 3.1 on every graphics card, FSR 4.1 on Radeon RX 6000 and newer. On
+  other cards the FSR 4 choices use FSR 3.1.
+- Seamless co-op and frame generation do not work in it yet: use PLAY ORIGINAL for them.
+- Both use the same saves. The launcher backs them up before every start, and the backup from
+  before the first start of the BETA is kept (Saves page).
+- When something goes wrong: play with PLAY ORIGINAL, and press Report beside the two buttons. It
+  saves a zip and puts its summary in the clipboard; post both in a new topic in Help & Support on
+  https://forum.bbport.de/t/help-support.
+- The engine is in bin-new-engine\, its shader cache in user\cache-new-engine\.
 
 Data
 - Saves and shader caches: user\ next to Bloodborne.exe (the launcher can pick another folder).
@@ -120,3 +142,5 @@ Credits
 - The full list of projects and patch authors is in README.md (Credits and licenses).
 - License: the port's own code is GPL-2.0-or-later; with its GPL-3.0-or-later parts (the FSR 4.1
   launcher files) the program as distributed is GPL-3.0-or-later (licenses\GPL-3.0.txt).
+- The new engine of PLAY BETA (bin-new-engine\) is a separate program; the licenses of what it
+  uses are in bin-new-engine\engine\licenses\.

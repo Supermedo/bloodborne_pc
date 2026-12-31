@@ -341,13 +341,15 @@ def link_again(link, there, notes):
 
 
 VIEW_MARK = '.yharnam-view'  # bbport_yharnam.VIEW_MARK
+# Made by the new engine itself at its start, from bin's (a hard link): the old version's would stay in its way.
+MADE_AGAIN = ('bin-new-engine/engine/nvngx_dlss.dll',)
 
 
 def carry_over(old, new, notes):
     """The files an older version's folder holds and the new one's lacks, copied into the new one: a player's own
     patches in patches\\, FSR 4 shaders the launcher downloaded (an update copied over them before, so they stayed).
     Links stay links (link_again); a seamless co-op game view (VIEW_MARK: links and hard links into the game) stays
-    behind, made again from the game at its next start."""
+    behind, made again from the game at its next start, and so does MADE_AGAIN."""
     old, new = Path(old), Path(new)
     for folder, dirs, files in os.walk(old):
         folder = Path(folder)
@@ -360,6 +362,8 @@ def carry_over(old, new, notes):
             elif (folder / name / VIEW_MARK).is_file():
                 dirs.remove(name)
         for name in files:
+            if (here / name).relative_to(new.parent).as_posix().lower() in MADE_AGAIN:
+                continue
             if not os.path.lexists(here / name):
                 here.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(folder / name, here / name)

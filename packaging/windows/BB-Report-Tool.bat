@@ -22,7 +22,7 @@ exit /b
 # ------------------------------------------------------------------------------------------
 $ErrorActionPreference = 'SilentlyContinue'
 [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::InvariantCulture
-$ToolVersion = '1.7.10'
+$ToolVersion = '1.7.12'
 Add-Type -AssemblyName System.Windows.Forms
 
 $secrets = New-Object System.Collections.ArrayList
@@ -383,10 +383,15 @@ $logLine = 'not found (start the game once, then run this tool again)'
 $errorLine = '-'
 $logText = $null
 $fullLogText = $null
+$beta = $false
 if ($log) {
     $logLine = "last_run.log $($log.LastWriteTime.ToString('yyyy-MM-dd HH:mm')), $('{0:N1}' -f ($log.Length / 1MB)) MB"
     $allLines = @(Get-Content $log.FullName -Tail 50000 -Encoding UTF8)
     $fullLogText = $allLines -join "`r`n"
+    # PLAY BETA, the new engine: the lines of its connecting program begin with 'new engine: ', the first ones near the
+    # top of the file. Before them the launcher writes its own, 'PLAY BETA: ', also when nothing of it started then.
+    $head = @(Get-Content $log.FullName -TotalCount 400 -Encoding UTF8)
+    $beta = @(@($head | Select-Object -First 40) -cmatch '^(new engine|PLAY BETA): ').Count -gt 0
     # An in-game restart appends a second start to the same file: only the last one is checked
     # (it begins with the eboot line, plus the 'Mods:' lines the launcher writes just before it).
     $starts = @(for ($i = 0; $i -lt $allLines.Count; $i++) { if ($allLines[$i] -match '\| entry=0x[0-9a-f]+ \| image=') { $i } })
@@ -396,13 +401,19 @@ if ($log) {
     if ($starts.Count -gt 1) { $logLine += ", $($starts.Count) starts in the file, only the last one checked" }
     $vramPeak = ([regex]::Matches($logText, '(?m)^Memory: VRAM (\d+) MiB') | ForEach-Object { [int]$_.Groups[1].Value } | Measure-Object -Maximum).Maximum
     if ($vramPeak) { $logLine += ", VRAM peak $vramPeak MiB" }
-    # The line that names the cause beats the generic 'STOP: GPU library assertion failed' after it.
-    # error=10 only counts from cpp-httplib (SSL): P2P lines like error=10054 are harmless.
-    $hit = [regex]::Matches($logText, '(?im)^.*(ErrorOut\w+|Device lost|Unimplemented PM4|Fault: (read|write) access|Fault: exception|PermissionError|Mods: \[|Lance McDonald|Login rejected|cpp-httplib failed.*error=10\b|SSL server verification failed|Failed to create graphics pipeline|cannot open boot file|Unknown data_format|Out of order flip|shaderBinarySize|MiB of guest memory).*$') |
-        Select-Object -Last 1
+    # The new engine marks its errors itself: 'error: ', with more spaces after it for their details. The patterns below
+    # know the original engine's messages: of a BETA's log they get what the launcher wrote before the engine started.
+    $known = if ($beta) { (($head -join "`r`n") -split '(?m)^new engine: ', 2)[0] } else { $logText }
+    $hit = if ($beta) { [regex]::Matches($logText, '(?m)^error: \S.*$') | Select-Object -Last 1 }
+    if (-not $hit) {
+        # The line that names the cause beats the generic 'STOP: GPU library assertion failed' after it.
+        # error=10 only counts from cpp-httplib (SSL): P2P lines like error=10054 are harmless.
+        $hit = [regex]::Matches($known, '(?im)^.*(ErrorOut\w+|Device lost|Unimplemented PM4|Fault: (read|write) access|Fault: exception|PermissionError|Mods: \[|Lance McDonald|Login rejected|cpp-httplib failed.*error=10\b|SSL server verification failed|Failed to create graphics pipeline|cannot open boot file|Unknown data_format|Out of order flip|shaderBinarySize|MiB of guest memory).*$') |
+            Select-Object -Last 1
+    }
     if (-not $hit) {
         # Warnings, stubs and statistics are never the error.
-        $hit = [regex]::Matches($logText, '(?im)^(?!.*<Warning>)(?!.*\((STUBBED|DUMMY)\)).*(STOP:|Assertion Failed|Unimplemented|exception|fatal).*$') | Select-Object -Last 1
+        $hit = [regex]::Matches($known, '(?im)^(?!.*<Warning>)(?!.*\((STUBBED|DUMMY)\)).*(STOP:|Assertion Failed|Unimplemented|exception|fatal).*$') | Select-Object -Last 1
     }
     if ($hit) { $errorLine = $hit.Value.Trim(); if ($errorLine.Length -gt 160) { $errorLine = $errorLine.Substring(0, 157) + '...' } }
 
@@ -439,11 +450,11 @@ if ($env:BBTOOL_EVENTS) {
     # Tests hand in the events as a JSON list instead (Id, TimeCreated, Properties[].Value, as Get-WinEvent has them).
     $listed = Get-Content $env:BBTOOL_EVENTS -Raw -Encoding UTF8 | ConvertFrom-Json
     $events = @($listed | ForEach-Object { $_.TimeCreated = [datetime]$_.TimeCreated; $_ } | Sort-Object TimeCreated -Descending)
-    $crashEvents = @($events | Where-Object { $_.Id -in 1000, 1002 -and "$($_.Properties[0].Value)" -match '^(bb-probe|Bloodborne|Play Bloodborne)\.exe$' })
+    $crashEvents = @($events | Where-Object { $_.Id -in 1000, 1002 -and "$($_.Properties[0].Value)" -match '^(bb-probe|bb-engine|Bloodborne|Play Bloodborne)\.exe$' })
     $gpuResets = @($events | Where-Object { $_.Id -eq 4101 })
 } else {
     $crashEvents = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000, 1002; StartTime = $since } -MaxEvents 300 |
-        Where-Object { "$($_.Properties[0].Value)" -match '^(bb-probe|Bloodborne|Play Bloodborne)\.exe$' })
+        Where-Object { "$($_.Properties[0].Value)" -match '^(bb-probe|bb-engine|Bloodborne|Play Bloodborne)\.exe$' })
     $gpuResets = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Display'; Id = 4101; StartTime = $since } -MaxEvents 50)
 }
 $crashLines = foreach ($e in $crashEvents | Select-Object -First 8) {
@@ -465,6 +476,18 @@ $logNote = ''
 if ($log) {
     $tail = (Get-Content $log.FullName -Tail 60 -Encoding UTF8) -join "`n"
     $endsWithError = $tail -match '(STOP:|Fault:|Device lost|exception|fatal|ErrorOut|PermissionError|Traceback|Mods: \[)'
+    if ($beta) {
+        # How it ended: 0 = normally, 75 = 'Restart now' in its menu (it goes on in the same file: the last one counts),
+        # 77 = it could not start and said why in a window, anything else = a crash. None: it still runs or was closed.
+        $ended = [regex]::Matches($logText, '(?m)^new engine: the engine ended with (-?\d+)') | Select-Object -Last 1
+        $code = if ($ended) { [int64]$ended.Groups[1].Value } else { 0 }
+        if ($code -eq 77) { $logNote = 'the BETA could not start' }
+        elseif ($code -notin 0, 75) {
+            $shown = if ($code -lt 0 -or $code -gt 255) { '0x{0:X8}' -f ($code -band 4294967295) } else { $code }
+            $logNote = "the BETA ended with an error, code $shown"
+        }
+        $endsWithError = $logNote -or (-not $ended -and $tail -match '(?m)^error: ')
+    }
     if ($lastCrash -and -not $endsWithError -and $lastCrash -lt $log.LastWriteTime.AddMinutes(-2)) {
         $logNote = 'log is from a later start than the last crash - the crash log was replaced'
     } elseif (-not $endsWithError -and -not $lastCrash) {
@@ -478,6 +501,8 @@ if ($log) {
 # file that is clearly off, 3 = general advice. The summary shows the three best.
 $hints = New-Object System.Collections.ArrayList
 function Hint([string]$text, [int]$rank = 3) { [void]$hints.Add([pscustomobject]@{ Rank = $rank; Order = $hints.Count; Text = $text }) }
+if ($beta -and $logText -match "the game's file (.+?) is cut off: it has (\d+) bytes of (\d+)") {
+    Hint "Log: the game's file $(Hide-Private $Matches[1]) is cut off ($($Matches[2]) of $($Matches[3]) bytes), so this copy of the game is damaged and a loading screen may never end. Unpack or copy the game again." 1 }
 if ($logOtherPort) { Hint "last_run.log was written by another port folder ($(Hide-Private $logOtherPort)), which shares this one's saves folder: start the game from this launcher once, then make the report again." 2 }
 function LogHas([string]$pattern) { [bool]($logText -and $logText -match $pattern) }
 $newest = '1.9.1'  # newest port version; BB Helper fills in the current one when it hands out the tool
@@ -706,6 +731,7 @@ $hintList = @($hints | Sort-Object Rank, Order | ForEach-Object { $_.Text })
 $summary = @(
     "BB Report Tool $ToolVersion | $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
     "Port version : $portVersion"
+) + @(if ($log) { "Played       : $(if ($beta) { 'PLAY BETA (new engine)' } else { 'PLAY ORIGINAL' })" }) + @(
     "Game         : $game"
     "OS           : $osLine"
     "CPU          : $cpuLine"

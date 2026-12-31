@@ -40,6 +40,7 @@ SLOTS = [f'userdata{i:04d}' for i in range(10)]
 PROFILE = 'userdata0010'
 SAVE_FILES = re.compile(r'^(userdata|backup)\d{4}$')
 SKIP = {'dvdroot_ps4', 'sce_module', 'cache', 'shader', 'shader_cache', 'fsr4_shaders', '_internal', 'bin',
+        'bin-new-engine', 'cache-new-engine',  # PLAY BETA's engine and its shaders (bbport_two_play)
         'mods', 'patches', 'licenses', 'tools', 'scripts', 'out', 'node_modules', '.git', 'windows', 'program files',
         # a benchmark's own character (an old build's benchmark/ folder, the game tests' scenarios in
         # assets, recorded routes): not a player's save
