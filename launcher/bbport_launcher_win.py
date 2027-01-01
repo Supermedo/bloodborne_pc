@@ -6741,6 +6741,17 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
         match = re.search(r'\+(-?\d+)\+(-?\d+)$', self.root.geometry())  # WxH+X+Y, '+-8' left of the screen
         return f'{int(match[1])},{int(match[2])}' if match else ''
 
+    def window_place(self):
+        """The window's place for the next start (placed): its top left, or a point of its monitor and 'zoomed' when
+        maximized; '' when it is on the task bar. Read once at close, nothing while it is dragged."""
+        state = self.root.state()
+        if state == 'zoomed':
+            return f'{self.root.winfo_rootx()},{self.root.winfo_rooty()},zoomed'
+        if state != 'normal':
+            return ''
+        match = re.search(r'\+(-?\d+)\+(-?\d+)$', self.root.geometry())  # WxH+X+Y, '+-8' left of the screen
+        return f'{int(match[1])},{int(match[2])}' if match else ''
+
     def close(self):
         if self.test_running():  # a game test: its game must not stay behind
             if not self.messagebox.askyesno('Bloodborne', _('A game test is running. Stop it and close the launcher?')):
