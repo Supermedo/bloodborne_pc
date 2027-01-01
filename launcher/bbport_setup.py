@@ -22,6 +22,7 @@ import bbport_display as display
 import bbport_hardware as hardware
 import bbport_saves as saves
 import bbport_theme as theme
+import bbport_two_play as two_play
 
 L = None  # bbport_launcher_win, set by bind()
 
@@ -1001,8 +1002,10 @@ class SetupMixin:
 
         def work():
             try:
-                found = saves.scan(port, game, exclude=[mine],
-                                   extra=[(_('Your normal characters'), normal)] if normal else (), seamless=seamless)
+                first = None if seamless else saves.first_beta_dir(user, game)
+                named = [(_('Your normal characters'), normal)] if seamless else \
+                    [(_('{beta} of version 1.9.10').format(**two_play.names()), first)] if first else []
+                found = saves.scan(port, game, exclude=[mine], extra=named, seamless=seamless)
             except Exception:  # a search must never take the launcher down
                 found = []
 

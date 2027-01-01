@@ -66,24 +66,31 @@ class SteamShortcutTests(Folder):
     def setUp(self):
         super().setUp()
         self.vdf = self.folder / 'config' / 'shortcuts.vdf'
-        steam.add_shortcut(self.vdf, 'Other', r'C:\Other\o.exe', r'C:\Other', '')
+        self.add('Other', r'C:\Other\o.exe')
         self.first = self.vdf.read_bytes()
 
+    def add(self, name, exe):
+        steam.Change(self.vdf.parent, {steam.Game(name, exe, str(Path(exe).parent), '', None): True}).make()
+
     def names(self):
-        root = steam.parse(self.vdf.read_bytes())[0]
-        return [dict((key, value) for _kind, key, value in entry[2])['AppName'] for entry in root[0][2]]
+        return [entry.text(b'appname') for entry in steam.entries(self.vdf.read_bytes())[0]]
 
     def test_added_with_a_copy_of_the_old_file(self):
-        self.assertEqual(steam.add_shortcut(self.vdf, 'Bloodborne', r'C:\bb\Play Bloodborne.exe', r'C:\bb', ''),
-                         'added')
+        self.add('Bloodborne', r'C:\bb\Play Bloodborne.exe')
         self.assertEqual(self.names(), ['Other', 'Bloodborne'])
         self.assertEqual(self.vdf.with_name('shortcuts.vdf.bak').read_bytes(), self.first)
-        self.assertEqual(sorted(os.listdir(self.vdf.parent)), ['shortcuts.vdf', 'shortcuts.vdf.bak'])
+        self.assertEqual(sorted(os.listdir(self.vdf.parent)),
+                         ['grid', 'shortcuts.vdf', 'shortcuts.vdf.bak', 'shortcuts.vdf.first.bak'])
 
     def test_a_write_cut_off_keeps_the_players_other_games(self):
-        with mock.patch.object(textfile.os, 'replace', side_effect=FULL):
-            with self.assertRaises(OSError):
-                steam.add_shortcut(self.vdf, 'Bloodborne', r'C:\bb\Play Bloodborne.exe', r'C:\bb', '')
+        real = os.replace
+
+        def replace(source, target):  # room for the pictures and the copies, none for the list
+            if Path(target).name == 'shortcuts.vdf':
+                raise FULL
+            real(source, target)
+        with mock.patch.object(textfile.os, 'replace', replace), self.assertRaises(OSError):
+            self.add('Bloodborne', r'C:\bb\Play Bloodborne.exe')
         self.assertEqual(self.vdf.read_bytes(), self.first)
         self.assertEqual(self.names(), ['Other'])
 

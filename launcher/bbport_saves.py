@@ -36,6 +36,7 @@ import bbport_trophies as trophies
 
 SAVE_DIR = 'SPRJ0005'
 DEFAULT_TITLE = 'CUSA00207'  # what the Game of the Year Edition (CUSA03173) and the EU base game use
+FIRST_BETA = datetime.datetime(2026, 12, 31).timestamp()  # the day of version 1.9.10
 SLOTS = [f'userdata{i:04d}' for i in range(10)]
 PROFILE = 'userdata0010'
 SAVE_FILES = re.compile(r'^(userdata|backup)\d{4}$')
@@ -92,6 +93,18 @@ def save_title(game_dir):
 
 def target_dir(user_dir, game_dir=''):
     return Path(user_dir) / 'savedata' / '1' / save_title(game_dir) / SAVE_DIR
+
+
+def first_beta_dir(user_dir, game_dir=''):
+    """Where PLAY BETA of version 1.9.10 kept its hunters, when that is not where this edition's belong: it used
+    DEFAULT_TITLE for every edition. None when it kept none there."""
+    if save_title(game_dir) == DEFAULT_TITLE:
+        return None
+    try:
+        save = SaveSet('', Path(user_dir) / 'savedata' / '1' / DEFAULT_TITLE / SAVE_DIR)
+    except OSError:
+        return None
+    return save.folder if save.slots and save.modified >= FIRST_BETA else None
 
 
 # ---- what a save folder holds -------------------------------------------------------------------

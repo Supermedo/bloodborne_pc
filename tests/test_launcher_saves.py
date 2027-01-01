@@ -82,6 +82,21 @@ class SaveTests(unittest.TestCase):
             found = saves.scan(self.root / 'port', exclude=[mine])
         self.assertEqual(sorted(s.source for s in found), ['bbport (BB.Other)', 'shadPS4', 'shadPS4'])
 
+    def test_what_the_first_beta_kept_under_another_editions_number(self):
+        """PLAY BETA of version 1.9.10 used CUSA00207 for every edition."""
+        folder = make_save(self.user / 'savedata' / '1' / 'CUSA00207' / 'SPRJ0005', 'Eileen')
+        self.assertIsNone(saves.first_beta_dir(self.user))  # where this edition's belong
+        with mock.patch.object(saves, 'save_title', return_value='CUSA00900'):
+            self.assertEqual(saves.first_beta_dir(self.user, 'game'), folder)
+            found = saves.scan(self.root / 'port', extra=[('PLAY BETA', folder)])
+            self.assertEqual([(save.source, save.folder) for save in found][:1], [('PLAY BETA', folder)])
+            for path in folder.iterdir():  # from before there was a BETA: another edition played in this port
+                os.utime(path, (saves.FIRST_BETA - 1,) * 2)
+            self.assertIsNone(saves.first_beta_dir(self.user, 'game'))
+            self.assertIsNone(saves.first_beta_dir(self.root / 'nothing', 'game'))
+            make_save(folder, slots=())  # no hunter in it
+            self.assertIsNone(saves.first_beta_dir(self.user, 'game'))
+
     def test_seamless_coops_own_characters_stay_apart(self):
         """BBSC changes the items of the characters it plays: its own (user/seamless-coop) are never offered to
         the normal saves, and Seamless co-op is offered the normal characters, first, to copy in."""

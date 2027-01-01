@@ -207,6 +207,19 @@ def frame_for(hwnd, client, dpi):
     return rect.right - rect.left, rect.bottom - rect.top, -rect.left, -rect.top
 
 
+def window_fit(size, m):
+    """`size` as a window's client size on the monitor `m`, with its frame inside the work area (as Placer.place)."""
+    if not m:
+        return size
+    rect = wintypes.RECT(0, 0, 0, 0)
+    with physical():
+        try:
+            ctypes.windll.user32.AdjustWindowRectExForDpi(ctypes.byref(rect), FRAME, False, 0, monitor_dpi(m))
+        except AttributeError:  # before Windows 10 1607
+            ctypes.windll.user32.AdjustWindowRectEx(ctypes.byref(rect), FRAME, False, 0)
+    return fit(size, (m.work[2] - m.work[0] - rect.right + rect.left, m.work[3] - m.work[1] - rect.bottom + rect.top))
+
+
 def monitor_dpi(m):
     try:
         handle = ctypes.windll.user32.MonitorFromPoint(wintypes.POINT(m.rect[0] + 1, m.rect[1] + 1), 2)

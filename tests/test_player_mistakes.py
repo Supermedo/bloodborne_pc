@@ -1,10 +1,13 @@
 """Player mistakes the launcher and run.py repair on their own, or name the one thing to do where nothing can be
 repaired (Discord help threads, the audit of 2026-10-24)."""
 from paths import ROOT
+import functools
 import importlib.util
 import os
 import subprocess
 import sys
+import tkinter
+import types
 import unittest
 import uuid
 from unittest import mock
@@ -413,6 +416,49 @@ class HandEditedFileTests(unittest.TestCase):
         self.assertEqual(len(self.textfile.REPAIRS), 1)
         self.assertEqual(L.Launcher.ini_text('sharpness', float(values['sharpness'])), '0.50')
 
+    def test_a_patch_file_with_a_faulty_line(self):
+        """The Mods page names a patch that no start can use, with why, in place of a box that does nothing. The
+        choice saved for it stays: with the line repaired the patch is on again."""
+        import json
+        import tkinter as tk
+        from tkinter import ttk
+        own = self.folder / 'patches'
+        own.mkdir()
+
+        def write(value):
+            (own / 'a.xml').write_text('<Patch>' + ''.join(
+                f'<Metadata Name="{name}" Author="me" AppVer="01.09"><PatchList><Line Type="bytes32" Address="0x1A00000" '
+                f'{line}/></PatchList></Metadata>' for name, line in (('Good', 'Value="1"'), ('Jump', value))) + '</Patch>')
+        write('')
+        (own / 'broken.xml').write_text('<Patch>')
+        (self.folder / 'patches.json').write_text('{"enabled": ["a.xml/Jump"], "disabled": []}')
+        root = tk.Tk()
+        self.addCleanup(root.destroy)
+        root.withdraw()
+        ui = bare_launcher(root=root, tk=tk, ttk=ttk, px=round, mods_frame=ttk.Frame(root), vars={}, mod_order=[],
+                           patches_frame=ttk.Frame(root), mod_vars={}, patch_vars={}, remap_edits={}, mouse_edited=False,
+                           sync_ini=lambda: None)
+        ui.ini, ui.ini_lines = L.load_ini({})
+
+        def drawn(kind):
+            return [str(widget.cget('text')) for widget in ui.patches_frame.winfo_children()
+                    if widget.winfo_class() == kind]
+        with mock.patch.multiple(L, DATA_DIR=self.folder, LANG='en'), mock.patch.object(sys, 'stderr'):
+            ui.refresh_lists()
+            self.assertEqual(drawn('TCheckbutton'), ['a.xml/Good  —  me'])
+            self.assertEqual(drawn('TLabel'), ['Not loaded: broken.xml: no element found: line 1, column 7',
+                                               'Not loaded: a.xml/Jump: line 1 of the patch (0x1A00000): no Value'])
+            ui.patch_vars['a.xml/Good'].set(True)
+            self.assertEqual(ui.offline_only_on()[-1], 'a.xml/Good')
+            ui.collect()
+            self.assertEqual(json.loads((self.folder / 'patches.json').read_text()),
+                             {'enabled': ['a.xml/Good', 'a.xml/Jump'], 'disabled': []})
+            write('Value="2"')
+            (own / 'broken.xml').unlink()
+            ui.refresh_lists()
+            self.assertEqual((drawn('TCheckbutton'), drawn('TLabel')), (['a.xml/Good  —  me', 'a.xml/Jump  —  me'], []))
+            self.assertTrue(ui.patch_vars['a.xml/Jump'].get())
+
     def test_good_values_are_left_as_they_are(self):
         ini = self.folder / 'bbport.ini'
         ini.write_bytes('\ufeffsharpness=0.5\nshow_fps=1\noutput_res=1920x1200\nfov=60\n'.encode('utf-8'))
@@ -496,7 +542,7 @@ class HandEditedFileTests(unittest.TestCase):
         with mock.patch.object(L, 'game_underway', return_value=False), mock.patch.object(L, 'attach_stdio'), \
                 mock.patch.object(L, 'load_ini', return_value=(dict(L.INI_DEFAULTS), [])), \
                 mock.patch.object(L.display, 'Placer'), mock.patch.object(L.trophies, 'Tracker'), \
-                mock.patch.object(L, 'game_environment', side_effect=lambda s, g=None: {'online': s.get('online')}), \
+                mock.patch.object(L, 'game_environment', side_effect=lambda s, *_a: {'online': s.get('online')}), \
                 mock.patch.object(L.subprocess, 'Popen') as popen:
             popen.return_value.stdout.readline.return_value = b''
             popen.return_value.wait.return_value = 0
@@ -584,6 +630,94 @@ class OwnOutputSizeTests(unittest.TestCase):
         self.assertEqual(L.load_ini({})[0]['output_res'], '2560x1600')
         self.assertEqual(placer.call_args.args[1], (2560, 1600))
         self.assertIn('2560x1600', (self.folder / 'user' / 'last_run.log').read_text(encoding='utf-8'))
+
+    # The BETA's menu writes a size only when the player picks one: its 1920x1080 is a choice. (engine, what its menu
+    # writes, the size of the next start) for a player with 1920x1200:
+    MENUS = ((L.two_play.BETA, '1920x1080', '1920x1080'), (L.two_play.BETA, None, '1920x1200'),
+             (L.two_play.BETA, '2560x1600', '2560x1600'), (L.two_play.ORIGINAL, '1920x1080', '1920x1200'),
+             (L.two_play.ORIGINAL, None, '1920x1200'), (None, '1920x1080', '1920x1200'))
+
+    def menu_saves(self, size):
+        """The game's menu saves bbport.ini: another setting, and the size when it writes one."""
+        L.save_ini({'fov': '50', **({'output_res': size} if size else {})}, L.load_ini()[1])
+
+    def window(self, engine):
+        """The launcher's window, the player's own 1920x1200 saved, with a game of `engine` started in it."""
+        self.ini.write_text('output_res=1920x1200\n', encoding='utf-8')
+        nothing = {name: lambda *_a: None for name in ('refresh_fsr411', 'refresh_saves', 'refresh_status')}
+        ui = bare_launcher(vars={}, remap_edits={}, mouse_edited=False, mod_order=[], patch_vars={}, engine=engine,
+                           root=mock.Mock(), stop_button=mock.Mock(), play_pair=mock.Mock(), hidden=False,
+                           setting=lambda _key: False, **nothing)
+        ui.app.update(user_dir=str(self.folder / 'user'), auto_backup=False, beta_backup=True, output_custom='')
+        ui.tk = types.SimpleNamespace(TclError=tkinter.TclError,
+                                      StringVar=functools.partial(tkinter.StringVar, tkinter.Tcl()))
+        ui.ini, ui.ini_lines = L.load_ini()
+        ui.var('output_res', 'ini')  # the Graphics page shows it
+        ui.collect()
+        ui.remember_game_start()
+        return ui
+
+    def from_steam(self, engine, menu=None):
+        """A start without the window, whose menu then writes `menu`: the size the game was started with."""
+        sizes = []
+
+        def popen(_command, **_options):
+            sizes.append(L.load_ini()[0]['output_res'])
+            self.menu_saves(menu)
+            process = mock.Mock()
+            process.stdout.readline.return_value = b''
+            process.wait.return_value = 0
+            return process
+        with mock.patch.object(L, 'game_underway', return_value=False), mock.patch.object(L, 'attach_stdio'), \
+                mock.patch.object(L.display, 'Placer') as placer, mock.patch.object(L.trophies, 'Tracker'), \
+                mock.patch.object(L.saves, 'auto_backup'), mock.patch.object(L.subprocess, 'Popen', popen):
+            placer.return_value.start.return_value.last = None
+            self.assertEqual(L.play_without_window(L.load_settings(), engine), 0)
+        return sizes[0]
+
+    def test_a_size_picked_in_the_betas_menu_stays(self):
+        for engine, menu, after in self.MENUS:
+            for saved_meanwhile in (False, True):  # a page that saves, or the window closed over the running game
+                with self.subTest(engine=engine, menu=menu, saved_meanwhile=saved_meanwhile):
+                    ui = self.window(engine)
+                    self.assertEqual(ui.app['output_custom'], '1920x1200')
+                    self.textfile.REPAIRS.clear()
+                    self.menu_saves(menu)
+                    if saved_meanwhile:
+                        ui.sync_ini()  # follow_shared_ini
+                        ui.collect()
+                    ui.game_ended(0)
+                    self.assertFalse(ui.root.report_callback_exception.called)
+                    if after == '1920x1080':  # kept already: the window may close with the game
+                        self.assertEqual(L.load_settings()['output_custom'], '')
+                    ui.collect()  # the next start, with either button
+                    said = [line for line in self.textfile.REPAIRS if 'BETA' in line]  # for the next log, once
+                    self.assertEqual(len(said), after == '1920x1080')
+                    self.assertEqual((L.load_ini()[0]['output_res'], ui.var('output_res', 'ini').get()), (after, after))
+                    self.assertEqual(L.load_ini()[0]['fov'], '50')
+                    self.assertEqual(L.load_settings()['output_custom'], '' if after == '1920x1080' else after)
+
+    def test_the_same_from_steam(self):
+        for engine, menu, after in self.MENUS:
+            with self.subTest(engine=engine, menu=menu):
+                self.window(None)  # settings.json and bbport.ini as the launcher saved them
+                self.assertEqual(self.from_steam(engine, menu), '1920x1200')
+                self.assertEqual(self.from_steam(None), after)
+                self.assertEqual(L.load_settings()['output_custom'], '' if after == '1920x1080' else '1920x1200')
+
+    def test_from_steam_while_the_launcher_is_open(self):
+        for engine, menu, after in self.MENUS:
+            with self.subTest(engine=engine, menu=menu):
+                ui = self.window(L.two_play.BETA)
+                ui.game_ended(0)  # its own last game says nothing about this one
+                self.from_steam(engine, menu)
+                ui.collect()
+                self.assertEqual((L.load_ini()[0]['output_res'], ui.var('output_res', 'ini').get()), (after, after))
+        ui = self.window(None)
+        L.CONFIG_FILE.unlink()  # settings.json that cannot be read ends nothing
+        self.menu_saves('1920x1080')
+        ui.collect()
+        self.assertEqual(L.load_ini()[0]['output_res'], '1920x1200')
 
 
 class WrongClockTests(unittest.TestCase):

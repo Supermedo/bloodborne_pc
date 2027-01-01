@@ -28,6 +28,7 @@ from unittest import mock
 
 sys.path.insert(0, str(ROOT / 'launcher'))
 sys.path.insert(0, str(ROOT / 'scripts'))
+import bbport_display as display  # noqa: E402
 import bbport_help  # noqa: E402
 import bbport_lang  # noqa: E402
 import bbport_lang_two_play  # noqa: E402
@@ -69,7 +70,7 @@ class ChoiceTests(unittest.TestCase):
 
     def test_everything_else_is_the_same(self):
         beta, original = self.environment(BETA, ''), self.environment(ORIGINAL, '')
-        self.assertEqual({k: v for k, v in beta.items() if k != 'BB_PROBE'}, original)
+        self.assertEqual({k: v for k, v in beta.items() if k != 'BB_PROBE' and not k.startswith('BB_BETA_')}, original)
 
     def test_only_with_the_new_engine_beside_bin(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -79,6 +80,50 @@ class ChoiceTests(unittest.TestCase):
             self.assertIsNone(two_play.new_engine(folder))
             program.write_bytes(b'')
             self.assertEqual(two_play.new_engine(folder), program)
+
+
+class BetaWindowTests(unittest.TestCase):
+    """The launcher puts the original's window in its place; the new engine is told where its own one goes (BB_BETA_*)."""
+    MAIN = display.Monitor('\\\\.\\DISPLAY1', (0, 0, 2560, 1440), (0, 0, 2560, 1392), True)
+    LEFT = display.Monitor('\\\\.\\DISPLAY2', (-1920, 100, 0, 1180), (-1920, 100, 0, 1180), False)
+
+    def told(self, output='1280x720', **given):
+        settings = {**L.APP_DEFAULTS, 'fullscreen': False, 'borderless_fullscreen': False, **given}
+        clean = {name: value for name, value in os.environ.items() if not name.startswith('BB_')}
+        with mock.patch.object(display, 'monitors', return_value=[self.MAIN, self.LEFT]), \
+                mock.patch.dict(os.environ, clean, clear=True):
+            beta, original = ({name[8:]: value for name, value in L.game_environment(
+                settings, dict(L.INI_DEFAULTS, output_res=output), engine).items() if name.startswith('BB_BETA_')}
+                for engine in (BETA, ORIGINAL))
+        self.assertEqual(original, beta if 'extra_env' in given else {})  # Extra variables are for every start
+        return beta
+
+    def test_the_monitor(self):
+        for device, told in ((self.LEFT.device, {'MONITOR': '-1920,100,1920,1080'}), (self.MAIN.device, {}), ('', {}),
+                             ('\\\\.\\DISPLAY9', {})):  # gone: the main one
+            self.assertEqual(self.told(fullscreen=True, game_monitor=device), told, device)
+
+    def test_borderless(self):
+        self.assertEqual(self.told(borderless_fullscreen=True), {'BORDERLESS': '1'})
+        self.assertEqual(self.told(borderless_fullscreen=True, fullscreen=True), {})  # Fullscreen wins, as with the original
+
+    def test_the_size_of_a_window(self):
+        for settings, size in (({}, '1280x720'), ({'window_size': 'custom', 'window_custom': '1600x900'}, '1600x900'),
+                               ({'window_size': 'last', 'window_last': '1700x950'}, '1700x950')):
+            self.assertEqual(self.told(**settings), {'WINDOW': size})
+        self.assertEqual(self.told(window_size='game'), {})  # as the game opens it
+        self.assertEqual(self.told(fullscreen=True), {})
+
+    def test_a_window_fits_its_monitor(self):
+        """As the launcher places the original's: with its frame inside the work area, in the same shape."""
+        width, height = map(int, self.told('2560x1440')['WINDOW'].split('x'))
+        self.assertLess(height, 1392)
+        self.assertAlmostEqual(width / height, 16 / 9, delta=0.01)
+        left = self.told('2560x1440', game_monitor=self.LEFT.device)
+        self.assertLess(int(left['WINDOW'].split('x')[1]), 1080)
+
+    def test_typed_by_hand_it_stays(self):
+        self.assertEqual(self.told(extra_env='BB_BETA_WINDOW=800x600'), {'WINDOW': '800x600'})
 
 
 class SteerTests(unittest.TestCase):
@@ -198,9 +243,10 @@ class PackTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(content)
         self.scripts, self.engines, self.groups = [], [], set()
+        self.real, self.more = {'mods.py'}, {}
         test, real = self, subprocess.Popen
 
-        class Popen:  # real for mods.py only
+        class Popen:  # real for mods.py only (self.real)
             def __init__(self, args, *_rest, **_options):
                 self.args, self.returncode, self.said, self.pid = args, 0, (b'', b''), 1
                 name = Path(args[0]).name if args[0] != sys.executable else Path(args[1]).name
@@ -212,7 +258,7 @@ class PackTests(unittest.TestCase):
                              for file in names}
                     env = {key: value for key, value in os.environ.items() if key != 'BB_PROBE'}
                     test.engines.append((args[0], view, files, env))
-                elif name == 'mods.py':
+                elif name in test.real:
                     process = real(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                     self.said = process.communicate()
                     self.returncode = process.returncode
@@ -242,7 +288,8 @@ class PackTests(unittest.TestCase):
         """One start with that button: (the folder the engine reads the game from, its files that are not the game's
         own, the engine's environment)."""
         env = {name: value for name, value in os.environ.items() if not name.startswith('BB_')}
-        env.update(BB_GAME_DIR=str(self.game), BB_DATA_DIR=str(self.data), BB_SKIP_GAME_CHECK='1', BB_DISCORD='0')
+        env.update(BB_GAME_DIR=str(self.game), BB_DATA_DIR=str(self.data), BB_SKIP_GAME_CHECK='1', BB_DISCORD='0',
+                   **self.more)
         self.scripts.clear()
         with contextlib.ExitStack() as stack:
             for patch in (mock.patch.dict(os.environ, two_play.choose(env, engine, self.port), clear=True),
@@ -317,6 +364,39 @@ class PackTests(unittest.TestCase):
         mod = {name: b'the mod' for name in (self.MENU, 'chr/new.bin', self.CAMERAS)}
         self.assertEqual(self.start(BETA)[1], mod)
         self.assertEqual(self.start(ORIGINAL)[1], {**self.ORIGINALS, **wide, **mod})
+
+    def test_a_faulty_line_in_a_patch_file_of_the_players_own(self):
+        """Until 1.9.10 it ended the start with both buttons. Now the game starts with all the other patches."""
+        self.real.add('patches.py')  # run.py's own call of it, on a blank image of the game's size
+        self.more['BB_FORCE_PATCHES'] = '1'
+        header = bytearray(0x2000)
+        struct.pack_into('<Q', header, 0x20, 0x40)
+        struct.pack_into('<HH', header, 0x36, 56, 1)
+        struct.pack_into('<IIQQQQQQ', header, 0x40, 1, 5, 0x1000, 0, 0, 0x1000, 0x6000000, 0x1000)
+        for folder in ('out', 'patches'):
+            (self.data / folder).mkdir()
+        (self.data / 'out' / 'eboot.elf').write_bytes(header)
+
+        def own(*lines):
+            (self.data / 'patches' / 'own.xml').write_text('<Patch>' + ''.join(
+                f'<Metadata Name="{number}" AppVer="01.09" isEnabled="true"><PatchList><Line Type="bytes" '
+                f'Address="0x401000" Value="AB{number}0"/>{line}</PatchList></Metadata>'
+                for number, line in enumerate(lines)) + '</Patch>')
+        made = self.data / 'out' / 'patches.bin'
+        for engine in (BETA, ORIGINAL):
+            own('', '')
+            self.start(engine)
+            good = made.read_bytes()
+            self.assertEqual((good.count(b'\xab\x00'), good.count(b'\xab\x10')), (1, 1))
+            for fault in ('Type="bytes" Address="0x401000"', 'Type="bytes" Address="0x401000" Value=""',
+                          'Type="bytes32" Address="0x401000" Value="-1"', 'Type="bytes" Value="90"',
+                          'Type="bytes16" Address="0x401000" Value="0x12345"',
+                          'Type="bytes64" Address="0x401000" Value="jump"'):
+                with self.subTest(engine=engine, fault=fault):
+                    made.unlink()
+                    own('', '', f'<Line {fault}/>')
+                    self.start(engine)  # its engine was started
+                    self.assertEqual(made.read_bytes(), good)
 
     def test_run_pys_other_commands_are_as_they_were(self):
         for command in (['Bloodborne.exe', '--script', 'bbsc_items.py', '--repair', r'C:\saves\SPRJ0005', '--backups',
@@ -410,6 +490,20 @@ class SaveTests(unittest.TestCase):
         app = self.settings(auto_backup=False, beta_backup=True)
         self.assertEqual(self.backups(app, False), [])
         self.assertEqual(self.backups(app, True), [('auto', '')])
+
+
+    def test_a_hunter_of_the_first_beta_is_offered(self):
+        """The Saves page of another edition: PLAY BETA of 1.9.10 kept it under CUSA00207 for every one."""
+        window = L.Launcher.__new__(L.Launcher)
+        window.normal_user_dir, window.ui_calls = lambda: Path(self.folder.name), queue.Queue()
+        window.var = lambda _key, _store: types.SimpleNamespace(get=lambda: 'game')
+        for seamless, first, extra in ((False, self.save, [('PLAY BETA of version 1.9.10', self.save)]), (False, None, []),
+                                       (True, self.save, [('Your normal characters', mock.ANY)])):
+            with mock.patch.object(saves, 'first_beta_dir', return_value=first), mock.patch.object(L, 'LANG', 'en'), \
+                    mock.patch.object(saves, 'scan', return_value=[]) as scan:
+                window.find_saves(lambda _found: None, seamless)
+                window.ui_calls.get(timeout=10)()
+            self.assertEqual(scan.call_args.kwargs['extra'], extra)
 
 
 class Widget:
@@ -567,6 +661,129 @@ class PlayTests(unittest.TestCase):
         keep.mkdir()
         L.Launcher.clear_cache(window)
         self.assertEqual(([f.exists() for f in folders], keep.exists(), len(said)), ([False] * 3, True, 1))
+
+
+class SteamEntryTests(unittest.TestCase):
+    """Play Bloodborne.exe --beta, "Bloodborne BETA" in the Steam library: PLAY BETA without the launcher's window."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.port, self.user, self.game = (Path(folder.name) / name for name in ('port', 'user', 'game'))
+        for path in (two_play.program(self.port), self.game / 'eboot.bin'):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b'')
+        self.saved = self.port / 'settings.json'
+        self.settings = {**L.APP_DEFAULTS, 'game_dir': str(self.game), 'user_dir': str(self.user), 'beta_told': True,
+                         'beta_backup': True}
+        for patcher in (mock.patch.multiple(L, PORT_DIR=self.port, DATA_DIR=self.port, CONFIG_FILE=self.saved, LANG='en'),
+                        mock.patch.dict(os.environ, {'BB_CONFIG': str(self.port / 'bbport.ini')}),
+                        mock.patch.object(L, 'game_info', return_value=('Bloodborne', '01.09')),
+                        mock.patch.object(L, 'attach_stdio'), mock.patch.object(L, 'game_underway', return_value=False),
+                        mock.patch.object(L.textfile, 'REPAIRS', [])):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        os.environ.pop('BB_PROBE', None)
+
+    def start(self, engine=BETA, upscaler='fsr3', **settings):
+        """play_without_window: (the game's environment, the lines of its log, the calls of the backups)."""
+        settings = {**self.settings, **settings}
+        self.saved.write_text(json.dumps(settings), encoding='utf-8')
+        process = mock.Mock(stdout=io.BytesIO(b'Game\n'))
+        process.wait.return_value = 0
+        with mock.patch.object(L, 'load_ini', return_value=(dict(L.INI_DEFAULTS, upscaler=upscaler), [])), \
+                mock.patch.object(L, 'save_ini'), mock.patch.object(L.display, 'Placer'), \
+                mock.patch.object(L.trophies, 'Tracker'), mock.patch.object(L, 'remember_window'), \
+                mock.patch.object(L.saves, 'backup') as first, mock.patch.object(L.saves, 'auto_backup') as usual, \
+                mock.patch.object(L.subprocess, 'Popen', return_value=process) as started:
+            self.assertEqual(L.play_without_window(settings, *([engine] if engine else [])), 0)
+        log = (self.user / 'last_run.log').read_text(encoding='utf-8').splitlines()
+        return started.call_args.kwargs['env'], log, (first.call_args_list, usual.call_args_list)
+
+    def test_it_starts_the_new_engine(self):
+        env, log, (first, usual) = self.start()
+        self.assertEqual(env['BB_PROBE'], str(two_play.program(self.port)))
+        self.assertEqual(log[0], two_play.LOG_LINE)  # the report and the Help page know whose log it is
+        self.assertEqual((len(first), len(usual)), (0, 1))
+        env, log, _backups = self.start(None)
+        self.assertNotIn('BB_PROBE', env)
+        self.assertNotIn(two_play.LOG_LINE, log)
+
+    def test_the_saves_before_it(self):
+        """As with the button: always backed up, the first one by name; what the original needs is made before that one."""
+        _env, _log, (first, usual) = self.start(auto_backup=False, beta_backup=False)
+        self.assertEqual((first[0].kwargs['label'], usual), ('Before the first start of the BETA', []))
+        self.assertTrue(json.loads(self.saved.read_text(encoding='utf-8'))['beta_backup'])
+        self.assertEqual(len(self.start(auto_backup=False)[2][1]), 1)
+        self.assertEqual(self.start(None, auto_backup=False)[2], ([], []))
+        with mock.patch.object(two_play, 'completed_save', return_value='Saves: x') as completed:
+            self.assertNotIn('Saves: x', self.start()[1])
+            completed.assert_not_called()
+            self.assertIn('Saves: x', self.start(None)[1])
+
+    def test_no_seamless_and_no_question_about_amd_fsr(self):
+        with mock.patch.object(L.bbport_fsr41, 'query', side_effect=AssertionError):
+            env = self.start(upscaler='fsr411', online=True, online_pool='seamless', supermedo_npid='a',
+                             supermedo_pass='b')[0]
+        self.assertEqual((env['BB_PROBE'], env['BB_SHADNET_SERVER']), (str(two_play.program(self.port)), L.SUPERMEDO_SERVER))
+
+    def main(self, *arguments, result=0, **settings):
+        """main() with these arguments: (play_without_window's calls, the launcher's window or None)."""
+        settings = {**self.settings, **settings}
+        self.saved.write_text(json.dumps(settings), encoding='utf-8')
+        window, root = mock.Mock(), mock.Mock()
+        root.after.side_effect = lambda _ms, call: call()
+        with mock.patch.object(sys, 'argv', ['Bloodborne.exe', *arguments]), mock.patch.object(L, 'FROZEN', False), \
+                mock.patch.object(L, 'load_settings', return_value=settings), \
+                mock.patch.object(L, 'start_problem', return_value=None), mock.patch('tkinter.messagebox.showerror'), \
+                mock.patch.object(L.updater, 'underway', return_value=False), \
+                mock.patch.object(L, 'restore_benchmark_backup'), mock.patch.object(L, 'one_launcher', return_value=True), \
+                mock.patch.object(L, 'bring_to_front_on_request'), mock.patch.object(tk, 'Tk', return_value=root), \
+                mock.patch.object(L, 'play_without_window', return_value=result) as play, \
+                mock.patch.object(L, 'Launcher', return_value=window) as opened, contextlib.suppress(SystemExit):
+            L.main()
+        return [call.args[1:] for call in play.call_args_list], window if opened.called else None
+
+    def test_only_its_own_word_starts_the_beta(self):
+        self.assertEqual(self.main('--play', '--beta'), ([(BETA,)], None))
+        self.assertEqual(self.main('--play'), ([(None,)], None))
+        self.assertEqual(self.main('--play', beta_told=False), ([(None,)], None))  # the original has nothing to say
+
+    def test_what_has_to_be_asked_opens_the_launcher_and_presses_its_button(self):
+        online = {'online': True, 'online_pool': 'supermedo', 'supermedo_npid': '', 'supermedo_pass': ''}
+        for settings in ({'beta_told': False}, online):
+            calls, window = self.main('--play', '--beta', **settings)
+            self.assertEqual(calls, [])
+            window.play.assert_called_once_with(BETA)
+        with mock.patch.object(L, 'game_info', return_value=('Bloodborne', '01.00')):
+            calls, window = self.main('--play', '--beta')
+        self.assertEqual((calls, window.play.call_args.args), ([], (BETA,)))
+        _calls, window = self.main('--play', **online)
+        window.play.assert_called_once_with(None)
+
+    def test_after_an_error(self):
+        _calls, window = self.main('--play', '--beta', result=5)
+        window.show.assert_called_once_with('help')
+        window.after_exit.assert_called_once_with(5, always=True)
+        self.assertEqual(window.engine, BETA)  # whose log Help reads
+        for arguments, page in ((('--play', '--beta'), []), (('--play',), ['help'])):  # it has said it itself
+            _calls, window = self.main(*arguments, result=two_play.TOLD)
+            self.assertEqual([call.args[0] for call in window.show.call_args_list], page)
+
+    def test_without_the_new_engine(self):
+        """Taken by an antivirus: no notice and no question before a start that ends with run.py's own words for it."""
+        two_play.program(self.port).unlink()
+        self.assertEqual(self.main('--play', '--beta', result=1, beta_told=False)[0], [(BETA,)])
+
+    def test_a_second_click_brings_its_window_to_the_front(self):
+        windows = {1: None, 2: 0x22}
+        with mock.patch.object(L.bench, 'game_pids', side_effect=lambda name='bb-probe.exe': {
+                'bb-probe.exe': [1], two_play.WINDOW: [2]}[name]), \
+                mock.patch.object(L.bench, 'game_window', side_effect=windows.get), \
+                mock.patch.object(L.ctypes, 'windll') as windll:
+            windll.user32.IsIconic.return_value = 0
+            self.assertTrue(L.front_game_window())
+        windll.user32.SetForegroundWindow.assert_called_once_with(0x22)
 
 
 class LogTests(unittest.TestCase):

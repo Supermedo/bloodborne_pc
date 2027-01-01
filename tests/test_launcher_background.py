@@ -500,20 +500,23 @@ class SteamTests(unittest.TestCase):
 
     def setUp(self):
         import bbport_steam
+        import bbport_steam_ui
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.steam, self.closed = Path(folder.name), threading.Event()
+        self.list = self.steam / 'config' / 'shortcuts.vdf'
         patchers = [mock.patch.object(L, 'LANG', 'en'),
                     mock.patch.object(bbport_steam, 'steam_folder', return_value=self.steam),
                     mock.patch.object(bbport_steam, 'user_configs', return_value=[self.steam / 'config']),
                     mock.patch.object(bbport_steam, 'steam_running', side_effect=lambda: not self.closed.is_set()),
-                    mock.patch.object(bbport_steam, 'add_shortcut'), mock.patch.object(L.subprocess, 'Popen'),
+                    mock.patch.object(bbport_steam_ui, 'ask', side_effect=lambda _app, there, _closes: dict.fromkeys(there, True)),
+                    mock.patch.object(L.subprocess, 'Popen'),
                     mock.patch.object(L.os, 'startfile', create=True)]
         started = []
         for patcher in patchers:
             started.append(patcher.start())
             self.addCleanup(patcher.stop)
-        self.add, self.popen, self.startfile = started[-3:]
+        self.ask, self.popen, self.startfile = started[-3:]
         self.app = bare_launcher(collect=mock.Mock(), process=None, tray=None, root=FakeRoot())
         self.app.messagebox.askyesno.return_value = True
 
@@ -524,13 +527,13 @@ class SteamTests(unittest.TestCase):
         self.assertLess(time.monotonic() - start, 0.4)
         app.add_to_steam()  # a second click while it waits: said, nothing more
         self.assertIn('still being added to Steam', app.messagebox.showinfo.call_args.args[1])
-        self.assertEqual(app.messagebox.askyesno.call_count, 1)
+        self.ask.assert_called_once()
         self.assertTrue(app.ui_calls.empty())
-        self.add.assert_not_called()
+        self.assertFalse(self.list.exists())
         self.closed.set()
         run_ui_calls(app, wait=10)
         self.popen.assert_called_once()
-        self.assertEqual(self.add.call_args.args[0], self.steam / 'config' / 'shortcuts.vdf')
+        self.assertIn(b'Play Bloodborne.exe' if L.FROZEN else b'--play', self.list.read_bytes())
         self.startfile.assert_called_once_with('steam://open/games')
         self.assertIn('Bloodborne is in your Steam library', app.messagebox.showinfo.call_args.args[1])
         self.assertEqual(app.messagebox.showinfo.call_count, 2)
@@ -544,10 +547,10 @@ class SteamTests(unittest.TestCase):
         app.close()
         self.assertTrue(app.root.withdrawn)
         self.assertFalse(app.root.destroyed)
-        self.add.assert_not_called()
+        self.assertFalse(self.list.exists())
         self.closed.set()
         run_ui_calls(app, wait=10)
-        self.add.assert_called_once()
+        self.assertTrue(self.list.exists())
         self.startfile.assert_called_once_with('steam://open/games')  # Steam's library with the game: the answer
         app.messagebox.showinfo.assert_not_called()
         self.assertTrue(app.root.destroyed)

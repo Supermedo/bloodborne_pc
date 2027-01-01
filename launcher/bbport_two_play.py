@@ -3,9 +3,9 @@
 ORIGINAL the port's own (bin\\bb-probe.exe), started as the one PLAY always started it. Only where the new engine lies
 beside bin (new_engine); without it the launcher has its one PLAY and nothing here is used.
 
-Every start without these two buttons is ORIGINAL: the setup guide's PLAY, Play Bloodborne.exe, Steam, the shortcuts.
-The choice belongs to one start: it goes into that start's environment (choose) and is never saved. Nothing in bin is
-written."""
+Every start without these two buttons is ORIGINAL: the setup guide's PLAY, Play Bloodborne.exe, Steam, the shortcuts. Only
+"Bloodborne BETA" in the Steam library (Play Bloodborne.exe --beta) is the BETA. The choice belongs to one start: it goes into
+that start's environment (choose) and is never saved. Nothing in bin is written."""
 import os
 import re
 import subprocess
@@ -14,6 +14,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import font as tkfont, ttk
 
+import bbport_display as display
 import bbport_saves as saves
 import bbport_theme as theme
 
@@ -32,6 +33,7 @@ def _(*texts):
 BETA, ORIGINAL = 'beta', 'original'
 FOLDER = 'bin-new-engine'
 CACHE = 'cache-new-engine'  # the new engine's shader cache, beside the original's cache folder
+WINDOW = 'bb-engine.exe'  # the program that has the new engine's window (started by the one in FOLDER)
 # The buttons from left to right (ORIGINAL where the one PLAY is), the name after the launcher's own word for PLAY.
 BUTTONS = ((BETA, 'BETA'), (ORIGINAL, 'ORIGINAL'))
 BAR_HEIGHT = 90  # of the bar they stand on (80 with one PLAY): room for the small line under each
@@ -84,6 +86,27 @@ def choose(env, engine, port_dir):
     if engine == BETA:
         env['BB_PROBE'] = str(program(port_dir))
     return env
+
+
+def window(env, settings, graphics):
+    """Where a BETA opens its window, into its `env`. The launcher puts the original's in its place once it is there
+    (bbport_display.Placer); the new engine makes its own from these. One typed by hand (Extra variables) stays."""
+    chosen = display.monitor(settings.get('game_monitor'))
+    if chosen and not chosen.primary:
+        env.setdefault('BB_BETA_MONITOR', ','.join(map(str, (*chosen.rect[:2], *chosen.size))))
+    if display.borderless(settings):
+        env.setdefault('BB_BETA_BORDERLESS', '1')
+    elif not settings.get('fullscreen'):
+        size = display.window_target(settings, display.parse_size(graphics.get('output_res')) or (1920, 1080))
+        if size:  # not for "as the game opens it"
+            env.setdefault('BB_BETA_WINDOW', display.size_text(display.window_fit(size, chosen)))
+
+
+def asks(settings):
+    """Whether PLAY BETA has something to ask or to say before it starts with `settings`: a start without the launcher's
+    window then opens it and presses the button there. Not where the new engine is gone: the start says so (steer)."""
+    return bool(new_engine(L.PORT_DIR)) and (not settings.get('beta_told') or L.needs_sign_in(settings) or
+                                             bool(refusal(settings.get('game_dir'))))
 
 
 def without_packs(command):
@@ -310,17 +333,9 @@ def refusal(game_dir):
 def ask(app):
     """Before the first start of the BETA: what it is, what it cannot do yet and where to go when something goes
     wrong. True: OK, start it. False: back to the launcher, and asked again next time."""
-    from bbport_fsr41_ui import popup_titlebar
+    import bbport_popup as popup
     px, bg = app.px, theme.BG
-    win = tk.Toplevel(app.root)
-    win.withdraw()
-    win.title('Bloodborne')
-    win.configure(bg=bg)
-    win.transient(app.root)
-    popup_titlebar(win)  # black, as the launcher's other windows
-    win.resizable(False, False)
-    body = tk.Frame(win, bg=bg, padx=px(28), pady=px(22))
-    body.pack(fill='both', expand=True)
+    win, body = popup.window(app)
     tk.Label(body, text=names()[BETA], bg=bg, fg=theme.GOLD_LIGHT, font=(theme.HEAD_BOLD, 16)).pack(anchor='w')
     first, *rest = about()
     tk.Label(body, text=first, bg=bg, fg=theme.TEXT_STRONG, font=(theme.BODY_SEMI, 10), justify='left',
@@ -345,16 +360,5 @@ def ask(app):
     win.after(PAUSE, lambda: ok.winfo_exists() and ok.configure(state='normal'))
     back = win.back = ttk.Button(buttons, text=_('Back', 'Назад'), command=lambda: done(False))
     back.pack(side='right', padx=(0, px(8)))
-    win.protocol('WM_DELETE_WINDOW', lambda: done(False))
-    win.bind('<Escape>', lambda _e: done(False))
-    # In the middle of the launcher's window, on the monitor it is on.
-    win.update_idletasks()
-    root = app.root
-    x = root.winfo_rootx() + (root.winfo_width() - win.winfo_reqwidth()) // 2
-    y = root.winfo_rooty() + max(0, (root.winfo_height() - win.winfo_reqheight()) // 2)
-    win.geometry(f'+{x}+{y}')
-    win.deiconify()
-    back.focus_set()
-    win.grab_set()
-    root.wait_window(win)
+    popup.ask(app, win, back, lambda: done(False))
     return answer[0]

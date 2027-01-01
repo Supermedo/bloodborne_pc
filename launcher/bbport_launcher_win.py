@@ -8,8 +8,8 @@ preset, output, effects), start-up options passed to run.py as environment varia
 Launcher options live in %APPDATA%/bbport-launcher/settings.json.
 
 Frozen with PyInstaller (packaging/windows/package.sh) the same Bloodborne.exe also runs the
-game without the window (`--play`), run.py (`--run`) and the preparation scripts (`--script`),
-so a packaged port needs no Python installation.
+game without the window (`--play`; `--play --seamless` Seamless co-op, `--play --beta` the new engine), run.py
+(`--run`) and the preparation scripts (`--script`), so a packaged port needs no Python installation.
 """
 import codecs
 import ctypes
@@ -46,7 +46,7 @@ PATCH_VERSION = '01.09'
 MAX_LOG_LINES = 6000
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 # This build; GitHub release tags are windows-v<VERSION>.
-VERSION = '1.9.10'
+VERSION = '1.9.11'
 # A beta of VERSION (its number), or 0: shown as 'v1.9.5 beta 1', and the release of VERSION itself is
 # offered as its update.
 BETA = 0
@@ -309,7 +309,7 @@ def front_game_window():
     """The running game's window to the front (restored when minimized); False when it has none yet (still
     being prepared)."""
     user32 = ctypes.windll.user32
-    for pid in bench.game_pids():
+    for pid in bench.game_pids() + bench.game_pids(two_play.WINDOW):
         hwnd = bench.game_window(pid)
         if hwnd:
             if user32.IsIconic(hwnd):
@@ -361,6 +361,7 @@ import bbport_lang_audit8  # noqa: E402,F401 (sharpening with FSR 4, achievement
 import bbport_lang_news  # noqa: E402,F401 (the What's new window)
 import bbport_lang_readouts  # noqa: E402,F401 (the FPS counter's lines)
 import bbport_lang_two_play  # noqa: E402,F401 (PLAY BETA and PLAY ORIGINAL)
+import bbport_lang_steam  # noqa: E402,F401 (Add to Steam, and where the first BETA put a hunter)
 import bbport_lang_ko  # noqa: E402,F401 (Korean over the other tables)
 # Last of the texts: this and bbport_lang_ko build bbport_lang's tables (table()) to add their own, so a module
 # registering EXTRA_TRANSLATIONS after them would not be in them.
@@ -390,6 +391,7 @@ import bbport_theme as theme  # noqa: E402
 import bbport_tls  # noqa: E402 (every HTTPS request: no expired certificates of the stores, Windows' trust)
 import bbport_update as updater  # noqa: E402 (the launcher's own update: checked, swapped in by renaming)
 import bbport_two_play as two_play  # noqa: E402 (PLAY BETA and PLAY ORIGINAL, with the new engine beside bin)
+import bbport_steam_ui as steam_ui  # noqa: E402 (Add to Steam)
 from bbport_trophy_icons import TrophyIcons  # noqa: E402
 from bbport_input_config import (STICK_OUTPUTS, OUTPUT_LABELS, ACTION_GROUPS, SLOTS, keysym_to_name,
                                   button_num_to_name, input_ini_path, load_input_ini, reserved_keys,
@@ -1483,6 +1485,8 @@ def game_environment(s, graphics=None, engine=None):
             key, value = item.split('=', 1)
             env[key] = value
     two_play.choose(env, engine, PORT_DIR)
+    if engine == two_play.BETA:
+        two_play.window(env, s, graphics)
     # run.py refreshes these derived values from the shared file on every start,
     # including an in-game restart. The saved preference remains independent of
     # whether the current upscaler/object-motion selection can use the cache.
@@ -2812,6 +2816,7 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
         info.bind('<Configure>', lambda e: [text.configure(wraplength=max(px(160), e.width - px(96)))
                                             for _icon, text in self.checks.values()])
         self.rating_views.append(self.show_rating_check)
+        self.steam_row(info)
 
         quick = ttk.Frame(body, style='Card.TFrame', padding=(px(22), px(18)))
         quick.grid(row=0, column=1, sticky='nsew', padx=(px(10), 0))
@@ -2870,6 +2875,27 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
         self.vars['output_res'].trace_add('write', lambda *_a: self.show_rating_check())
         self.var('online', 'app').trace_add('write', lambda *_a: self.refresh_status())
         self.show_rating_check()
+
+    def steam_row(self, card):
+        """Add to Steam at the foot of the ready check, while its lines leave the room (a small window: they come
+        first, and the button is on Launcher customization too)."""
+        px = self.px
+        row = self.ttk.Frame(card, style='Inner.TFrame')
+        self.ttk.Button(row, text=_('Add to Steam'), style='Card.TButton', command=self.add_to_steam).pack(side='left')
+        self.ttk.Label(row, text=_('with icon and cover'), style='Card.Muted.TLabel').pack(side='left', padx=(px(12), 0))
+
+        def fit():
+            if not card.winfo_exists():
+                return
+            room = card.winfo_reqheight() + row.winfo_reqheight() + px(8) <= card.winfo_height()
+            if room and not row.winfo_manager():
+                row.place(relx=0, rely=1, anchor='sw', relwidth=1)
+            elif not room:
+                row.place_forget()
+        for widget in (card, *(line for line, _go in self.check_lines.values())):
+            for event in ('<Configure>', '<Map>', '<Unmap>'):
+                widget.bind(event, lambda _e: self.root.after_idle(fit), add='+')
+        return row
 
     GOAL_TEXTS = {'smooth': ('Smooth', 'As many frames as the game allows, up to 120 FPS; the picture made for your PC.'),
                   'balanced': ('Balanced', 'A steady 60 FPS with the best picture your graphics card has room for.'),
@@ -5685,10 +5711,14 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
             return
         tk, ttk = self.tk, self.ttk
         from mods import discover, unrecognized
-        from patches import external_patches
+        from patches import external_patches, unreadable
         for holder in (self.mods_frame, self.patches_frame):
             for widget in holder.winfo_children():
                 widget.destroy()
+
+        def not_loaded(holder, name, problem):
+            self.wrap_within(ttk.Label(holder, text=_('Not loaded: {}: {}', 'Не загружен: {}: {}').format(
+                name, problem), style='Muted.TLabel', justify='left', anchor='w'), 620).pack(fill='x', pady=(4, 0))
         root = Path(self.var('mods_dir', 'app').get() or DATA_DIR / 'mods')
         profile = load_json(DATA_DIR / 'mods.json', {})
         available = discover(root)
@@ -5711,22 +5741,29 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
                       style='Muted.TLabel').pack(anchor='w', pady=(6, 0))
         # Folders that are not mods are named, with why, instead of left out silently.
         for name, problem in unrecognized(root):
-            self.wrap_within(ttk.Label(self.mods_frame, text=_('Not loaded: {}: {}', 'Не загружен: {}: {}').format(
-                name, problem), style='Muted.TLabel', justify='left', anchor='w'), 620).pack(fill='x', pady=(4, 0))
+            not_loaded(self.mods_frame, name, problem)
         chosen = load_json(DATA_DIR / 'patches.json', {})
-        found = external_patches(Path(self.var('patches_dir', 'app').get() or DATA_DIR / 'patches'), PATCH_VERSION)
+        left_out = []
+        found = external_patches(Path(self.var('patches_dir', 'app').get() or DATA_DIR / 'patches'), PATCH_VERSION,
+                                 problems=left_out)
         old = {n: v.get() for n, v in self.patch_vars.items()}
         self.patch_vars = {}
         if not found:
             ttk.Label(self.patches_frame, text=_('No patch files for version 1.09 yet.', 'Пока нет патчей для версии 1.09.'),
                       style='Muted.TLabel').pack(anchor='w')
         for key, _path, meta in found:
+            problem = unreadable(meta)
+            if problem:  # every start leaves it out: no box that does nothing
+                left_out.append((key, problem))
+                continue
             on = key in chosen.get('enabled', []) or (key not in chosen.get('disabled', []) and
                                                       meta.get('isEnabled', 'false').lower() == 'true')
             var = tk.BooleanVar(value=old.get(key, on))
             self.patch_vars[key] = var
             author = meta.get('Author')
             ttk.Checkbutton(self.patches_frame, text=key + (f'  —  {author}' if author else ''), variable=var).pack(anchor='w')
+        for name, problem in left_out:
+            not_loaded(self.patches_frame, name, problem)
         self.lists_made_from = self.lists_made_from_now()
 
     def lists_made_from_now(self):
@@ -5848,6 +5885,8 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
                     'launcher while the game ran, kept (the game had written the value it held back)')
             if note not in textfile.REPAIRS:
                 textfile.REPAIRS.append(note)
+        if started and self.engine == two_play.BETA:
+            picked_in_beta(self.app, disk.get('output_res'))
         self.ini, self.ini_lines = disk, lines
 
     def remember_game_start(self):
@@ -5877,6 +5916,8 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
         for key in SHARED_GRAPHICS_KEYS:
             self.app.pop(key, None)
         own = own_output(self.app, self.ini.get('output_res'))
+        if own and load_settings().get('output_custom', own) == '':  # over since a BETA game without this window
+            self.app['output_custom'] = own = ''
         if own:  # the game's menu wrote 1920x1080 over it
             self.ini['output_res'] = own
             if 'output_res' in self.vars:
@@ -5927,9 +5968,10 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
         if self.patch_vars:  # the Mods page's boxes, maybe changed since patches.json was written
             return names + [key for key, var in self.patch_vars.items() if var.get()]
         try:
-            from patches import external_patches, external_selection
+            from patches import external_patches, external_selection, unreadable
             found = external_patches(Path(self.var('patches_dir', 'app').get() or DATA_DIR / 'patches'), PATCH_VERSION)
-            return names + [key for key, _path, _meta in external_selection(found, DATA_DIR / 'patches.json')]
+            return names + [key for key, _path, meta in external_selection(found, DATA_DIR / 'patches.json')
+                            if not unreadable(meta)]
         except (OSError, ValueError, ImportError):
             return names
 
@@ -6628,17 +6670,32 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
     def shortcut(self):
         """Bloodborne.lnk on the desktop."""
         if FROZEN:
-            target, arguments, icon = sys.executable, '', f'{sys.executable},0'
+            target, arguments, icon = sys.executable, '', sys.executable
         else:  # a source tree: the launcher script with the windowless Python
             pythonw = Path(sys.executable).with_name('pythonw.exe')
             target = str(pythonw if pythonw.exists() else sys.executable)
-            arguments, icon = Path(__file__).resolve(), PORT_DIR / 'launcher' / 'bloodborne.ico'
-        script = ('$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath("Desktop")'
-                  '+"\\Bloodborne.lnk");'
-                  f'$s.TargetPath="{target}";$s.WorkingDirectory="{PORT_DIR}";$s.IconLocation="{icon}";'
-                  + (f"$s.Arguments='\"{arguments}\"';" if arguments else '') + '$s.Save()')
-        result = subprocess.run(['powershell', '-NoProfile', '-Command', script], capture_output=True,
-                                creationflags=NO_WINDOW)
+            arguments, icon = f'"{Path(__file__).resolve()}"', PORT_DIR / 'launcher' / 'bloodborne.ico'
+        self.desktop_link('Bloodborne', target, arguments, icon)
+
+    def desktop_link(self, name, target, arguments, icon):
+        """<name>.lnk on the desktop. The paths go to PowerShell in the environment: in the script itself a $, a ` or an
+        apostrophe in the name of a folder was a part of its language. WScript.Shell writes a ? for a letter this PC's
+        code page does not have (Cyrillic on an English Windows): there the shell's own link object fills an empty link."""
+        script = (
+            '$ErrorActionPreference="Stop";$place=[Environment]::GetFolderPath("Desktop");$file="$env:BB_LINK.lnk";'
+            '$all="$place$env:BB_LINK_TARGET$env:BB_LINK_ARGUMENTS$env:BB_LINK_FOLDER$env:BB_LINK_ICON";'
+            '$ansi=[Text.Encoding]::Default;if($ansi.GetString($ansi.GetBytes($all)) -ceq $all){'
+            '$s=(New-Object -ComObject WScript.Shell).CreateShortcut("$place\\$file");$s.TargetPath="$env:BB_LINK_TARGET";'
+            '$s.IconLocation="$env:BB_LINK_ICON,0"}else{'
+            '[byte[]]$empty=,0*76;$empty[0]=76;$empty[60]=1;'  # MS-SHLLINK: the header alone, its size, class and version
+            '([Guid]"00021401-0000-0000-C000-000000000046").ToByteArray().CopyTo($empty,4);'
+            '[IO.File]::WriteAllBytes("$place\\$file",$empty);'
+            '$s=(New-Object -ComObject Shell.Application).NameSpace($place).ParseName($file).GetLink;'
+            '$s.Path="$env:BB_LINK_TARGET";$s.SetIconLocation("$env:BB_LINK_ICON",0)}'
+            '$s.Arguments="$env:BB_LINK_ARGUMENTS";$s.WorkingDirectory="$env:BB_LINK_FOLDER";$s.Save()')
+        result = subprocess.run(['powershell', '-NoProfile', '-Command', script], capture_output=True, creationflags=NO_WINDOW,
+                                env={**os.environ, 'BB_LINK': name, 'BB_LINK_TARGET': str(target), 'BB_LINK_ICON': str(icon),
+                                     'BB_LINK_ARGUMENTS': arguments, 'BB_LINK_FOLDER': str(PORT_DIR)})
         if result.returncode == 0:
             self.messagebox.showinfo('Bloodborne', _('Shortcut created on the desktop.', 'Ярлык создан на рабочем столе.'))
         else:
@@ -6652,25 +6709,13 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
             return
         self.collect()  # the start reads the saved settings
         if FROZEN:
-            target, arguments, icon = PORT_DIR / 'Play Bloodborne.exe', '--seamless', f'{sys.executable},0'
+            target, arguments, icon = PORT_DIR / 'Play Bloodborne.exe', '--seamless', sys.executable
         else:  # a source tree: the launcher script with the windowless Python
             pythonw = Path(sys.executable).with_name('pythonw.exe')
             target = pythonw if pythonw.exists() else Path(sys.executable)
             arguments = f'"{Path(__file__).resolve()}" --play --seamless'
             icon = PORT_DIR / 'launcher' / 'bloodborne.ico'
-
-        def quoted(value):  # a PowerShell string as it is: an apostrophe in a folder name stays one
-            return "'" + str(value).replace("'", "''") + "'"
-        script = ('$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath("Desktop")'
-                  '+"\\Bloodborne Seamless co-op.lnk");'
-                  f'$s.TargetPath={quoted(target)};$s.Arguments={quoted(arguments)};'
-                  f'$s.WorkingDirectory={quoted(PORT_DIR)};$s.IconLocation={quoted(icon)};$s.Save()')
-        result = subprocess.run(['powershell', '-NoProfile', '-Command', script], capture_output=True,
-                                creationflags=NO_WINDOW)
-        if result.returncode == 0:
-            self.messagebox.showinfo('Bloodborne', _('Shortcut created on the desktop.', 'Ярлык создан на рабочем столе.'))
-        else:
-            self.messagebox.showerror('Bloodborne', result.stderr.decode(errors='replace')[:400])
+        self.desktop_link('Bloodborne Seamless co-op', target, arguments, icon)
 
     def seamless_saves_said(self):
         """The notice every Seamless co-op Play gives (its own saves), given when its shortcut or Steam entry is made:
@@ -6681,77 +6726,9 @@ class Launcher(bbport_setup.SetupMixin, bbport_help.HelpMixin, bbport_search.Sea
             'use it despite the risk - you have to manually put your saves into seamless folder.'), parent=self.root)
 
     def add_to_steam(self, seamless=False):
-        """Bloodborne in the Steam library (a non-Steam game that starts Play Bloodborne.exe). Steam has to close
-        for it: the wait for that (up to half a minute) and the writing run in a helper thread, as the window froze
-        while it waited on the Tk thread. The window closed meanwhile only hides until it is done (close).
-        `seamless`: "Bloodborne Seamless co-op", its own entry (Play Bloodborne.exe --seamless) beside the normal
-        game's (bbport_steam.seamless_options)."""
-        if getattr(self, 'steam_adding', False):  # a second click while the first one waits for Steam
-            self.messagebox.showinfo('Bloodborne', _('Bloodborne is still being added to Steam: Steam closes for it '
-                                                     'first, which can take up to half a minute.'))
-            return
-        import bbport_steam
-        steam = bbport_steam.steam_folder()
-        configs = bbport_steam.user_configs(steam) if steam else []
-        if not configs:
-            self.messagebox.showerror('Bloodborne', _('Steam was not found on this PC (or nobody has signed in to it yet).'))
-            return
-        if seamless and not self.seamless_saves_said():
-            return
-        if FROZEN:
-            exe, options = PORT_DIR / 'Play Bloodborne.exe', ''
-        else:
-            pythonw = Path(sys.executable).with_name('pythonw.exe')
-            exe, options = (pythonw if pythonw.exists() else Path(sys.executable)), f'"{Path(__file__).resolve()}" --play'
-        name = 'Bloodborne Seamless co-op' if seamless else 'Bloodborne'
-        if seamless:
-            options = (options + ' --seamless').strip()
-        self.collect()  # Play Bloodborne.exe starts the game with the saved settings
-        running = bbport_steam.steam_running()
-        if running and not self.messagebox.askyesno('Bloodborne', _('Steam has to close while the game is added; it '
-                                                                    'starts again afterwards. Close Steam now?')):
-            return
-        self.steam_adding = True
-        problem = None
-
-        def done():
-            self.steam_adding = False
-            closing = self.__dict__.pop('close_after_steam', False)  # the window was closed while it waited
-            if problem:
-                self.messagebox.showerror('Bloodborne', problem)
-            else:
-                if running:
-                    os.startfile('steam://open/games')
-                if not closing and seamless:
-                    self.messagebox.showinfo('Bloodborne', _('Bloodborne Seamless co-op is in your Steam library. '
-                                                             'It starts with the settings saved in this launcher.'))
-                elif not closing:  # closed, Steam's library with the game is the answer
-                    self.messagebox.showinfo('Bloodborne', _('Bloodborne is in your Steam library. It starts with '
-                                                             'the settings saved in this launcher.'))
-            if closing:
-                self.close()
-
-        def work():
-            nonlocal problem
-            try:
-                if running:
-                    subprocess.Popen([str(steam / 'steam.exe'), '-shutdown'], creationflags=NO_WINDOW)
-                    for _i in range(60):
-                        time.sleep(0.5)
-                        if not bbport_steam.steam_running():
-                            break
-                    else:
-                        problem = _('Steam did not close. Close it yourself and try again.')
-                        return
-                    time.sleep(1)  # Steam writes its files as it exits
-                for config in configs:
-                    bbport_steam.add_shortcut(config / 'shortcuts.vdf', name, str(exe), str(PORT_DIR),
-                                              str(exe), options)
-            except Exception as error:  # the button always answers
-                problem = _('Could not add the game to Steam: {}').format(error_text(error))
-            finally:
-                self.ui_calls.put(done)
-        threading.Thread(target=work, daemon=True).start()
+        """The port's games in the Steam library, with their covers (bbport_steam_ui.add). `seamless`: Seamless co-op's
+        own entry beside them."""
+        steam_ui.add(self, seamless)
 
     def window_place(self):
         """The window's place for the next start (placed): its top left, or a point of its monitor and 'zoomed' when
@@ -6869,16 +6846,21 @@ def picture_of(widget):
         return None
 
 
-def remember_window(size):
-    """Writes the game window's last size into settings.json (and nothing else)."""
+def remember(key, value):
+    """Writes one setting into settings.json (and nothing else)."""
     settings = load_settings()
-    if not settings:  # never the size alone over settings that could not be read
+    if not settings:  # never this one alone over settings that could not be read
         return
-    settings['window_last'] = display.size_text(size)
+    settings[key] = value
     try:
         write_settings(settings)
     except OSError:
         pass
+
+
+def remember_window(size):
+    """The game window's last size."""
+    remember('window_last', display.size_text(size))
 
 
 # OpenSSL's words for a certificate outside its dates, which is what every certificate looks like to a PC whose
@@ -6968,6 +6950,17 @@ def own_output(settings, size):
     return None
 
 
+def picked_in_beta(settings, size):
+    """bbport.ini's output size in or after a game of the BETA. Its menu writes one only when the player picks it
+    (the original's writes 1920x1080 by itself, custom_output): 1920x1080 is a choice there, and the player's own
+    size of before is not set again. Saved at once, since the launcher may end with the game."""
+    own = own_output(settings, size)
+    if own:
+        settings['output_custom'] = ''
+        remember('output_custom', '')
+        textfile.REPAIRS.append(f"Output: {size}, picked in the BETA's menu, instead of the player's own {own}")
+
+
 def has_complete_save(user_dir, game_dir):
     """Whether the game finds a save to load: the profile and a character where it reads them."""
     try:
@@ -7025,10 +7018,14 @@ def missing_saves_folder(settings):
     return None
 
 
-def play_without_window(settings):
+def play_without_window(settings, engine=None):
     """--play: the game with the saved settings (shortcuts, Steam). Output goes to the console
-    when there is one and to <saves folder>/last_run.log."""
+    when there is one and to <saves folder>/last_run.log. `engine`: two_play.BETA for --play --beta, whose start is
+    then the one of PLAY BETA (Launcher.play)."""
     attach_stdio()
+    beta = engine == two_play.BETA
+    if beta and settings.get('online_pool') == 'seamless':
+        settings = {**settings, 'online_pool': 'supermedo'}  # Seamless co-op is the original engine's only
     if game_underway():
         # A second click while the first is being prepared, or Steam while the launcher's game runs: that game's
         # window comes to the front instead of a second game on the same saves and prepared files.
@@ -7067,7 +7064,7 @@ def play_without_window(settings):
         except OSError:
             pass
     line, encrypted = misplaced_saves(settings)
-    notes = textfile.REPAIRS + ([line] if line else [])
+    notes = [two_play.LOG_LINE] * beta + textfile.REPAIRS + ([line] if line else [])
     if encrypted:
         notes.append(f'Saves: {encrypted} holds an encrypted PS4 save (sdimg_): it cannot be used; export it with '
                      'Apollo Save Tool on the PS4')
@@ -7079,16 +7076,21 @@ def play_without_window(settings):
         settings = {**settings, 'online': False}
         notes.append(f"Online: not signed in to {offline}, so this start plays offline; sign in on the launcher's "
                      'Online play page to play online')
-    if settings.get('auto_backup', True):
+    if settings.get('auto_backup', True) or beta:  # as Launcher.auto_backup
         try:
-            saves.auto_backup(saves_user_dir(settings), settings['game_dir'], notes=notes)
+            if beta and not settings.get('beta_backup'):
+                saves.backup(saves_user_dir(settings), settings['game_dir'], reason='auto',
+                             label=_('Before the first start of the BETA'))
+                remember('beta_backup', True)
+            else:
+                saves.auto_backup(saves_user_dir(settings), settings['game_dir'], notes=notes)
         except OSError:
             pass  # never in the way of a start
-    if settings.get('beta_told') and not plays_seamless(settings):  # the BETA may have written the save
+    if settings.get('beta_told') and not beta and not plays_seamless(settings):  # the BETA may have written the save
         line = two_play.completed_save(saves_user_dir(settings), settings['game_dir'])
         notes += [line] if line else []
     placer = display.Placer(settings, display.parse_size(values.get('output_res')) or (1920, 1080)).start()
-    if graphics.get('upscaler') in ('fsr411', 'fsr412'):
+    if graphics.get('upscaler') in ('fsr411', 'fsr412') and not beta:  # the new engine takes FSR 3.1 instead
         env = bbport_fsr411.environment(PORT_DIR, settings)
         support = bbport_fsr41.query(PORT_DIR, env, refresh=True)
         status = (bbport_fsr412.method_status(graphics['fsr411_backend'], support)
@@ -7104,7 +7106,7 @@ def play_without_window(settings):
     tracker = trophies.Tracker(log_dir)
     with open(log_dir / 'last_run.log', 'w', encoding='utf-8', buffering=1) as log:
         log.writelines(note + '\n' for note in notes)
-        process = subprocess.Popen(run_command(), cwd=PORT_DIR, env=game_environment(settings, graphics),
+        process = subprocess.Popen(run_command(), cwd=PORT_DIR, env=game_environment(settings, graphics, engine),
                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
         for raw in iter(process.stdout.readline, b''):
@@ -7117,6 +7119,8 @@ def play_without_window(settings):
             except (OSError, ValueError):
                 pass
         code = process.wait()
+    if beta:
+        picked_in_beta(settings, load_ini()[0].get('output_res'))
     placer.stop()
     if placer.last and not settings.get('fullscreen'):
         remember_window(placer.last)
@@ -7439,6 +7443,7 @@ bbport_pad.bind(_ThisModule())
 bbport_tls.bind(_ThisModule())
 updater.bind(_ThisModule())
 two_play.bind(_ThisModule())
+steam_ui.bind(_ThisModule())
 
 
 def restore_benchmark_backup(user):
@@ -7501,6 +7506,7 @@ def main():
     restore_benchmark_backup(Path(settings.get('user_dir') or DATA_DIR / 'user'))
     # Without a usable game folder there is nothing to play yet: open the launcher instead.
     page, failed, problem = 'play', None, None
+    engine = two_play.BETA if '--beta' in args else None  # the BETA's own Steam entry; any other start is the original's
     if '--play' in args and '--seamless' in args:
         # Seamless co-op's shortcut and Steam entry: what it needs and the start cannot ask for opens the launcher
         # on the Seamless co-op page (its Play asks), what failed is said there.
@@ -7525,17 +7531,19 @@ def main():
         problem = start_problem(settings)
         if problem:
             page = problem[1]
-        elif needs_sign_in(settings):
+        elif two_play.asks(settings) if engine else needs_sign_in(settings):
             page = 'sign in'  # its Play asks: sign in now, or play offline this time
         elif saves_in_temporary_folder(settings):
             pass  # the launcher opens and warns (temporary_warning); its Play starts the game anyway
         else:
-            result = play_without_window(settings)
+            result = play_without_window(settings, engine)
             if result == 0:
                 sys.exit(0)
             # Ended with an error: the launcher opens on Help with what the log names, as after its own Play
             # (from Steam or a shortcut the game used to close without a word).
             page, failed = ('graphics', None) if result is None else ('help', result)
+            if engine and result == two_play.TOLD:
+                page, failed = 'play', None  # it has said itself why it cannot run on this PC, and to play the original
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(1)  # sharp text on scaled displays
     except (AttributeError, OSError):
@@ -7552,10 +7560,11 @@ def main():
     from tkinter import filedialog, messagebox, ttk
     root = tk.Tk()
     launcher = Launcher(root, tk, ttk, filedialog, messagebox)
+    launcher.engine = engine
     root.report_callback_exception = launcher.callback_error  # never invisible (a test keeps its own)
     bring_to_front_on_request(lambda: launcher.ui_calls.put(launcher.bring_back))
     if page == 'sign in':
-        root.after(500, launcher.play)
+        root.after(500, lambda: launcher.play(engine))
     elif page != 'play':
         launcher.show(page)
     if failed:

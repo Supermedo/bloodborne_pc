@@ -533,9 +533,9 @@ NOTES['1.9.9'] = (
         'could hide the NVIDIA card ("no graphics card found").',
      ])])
 NOTES['1.9.10'] = (
-    lambda: _('There are two buttons now. {original} is the port you know: nothing changes in it, and every other way '
-              'to start the game (Steam, shortcuts) uses it. {beta} starts a new engine that is still being tested. '
-              'Try it, and tell us with the {report} button how it runs on your PC.').format(**two_play.names()),
+    lambda: _('There are two buttons now. {original} is the port you know: nothing changes in it, and your entry in Steam '
+              'and your shortcuts start it as before. {beta} starts a new engine that is still being tested. Try it, and '
+              'tell us with the {report} button how it runs on your PC.').format(**two_play.names()),
     [('PLAY BETA (new)', [
         'It starts a new engine for the game. It is a beta: please try it and tell us what you find.',
         'On our weakest test PC (GTX 1650, 4 GB) it was about 12 % faster than PLAY ORIGINAL at the same spot (measured '
@@ -560,6 +560,74 @@ NOTES['1.9.10'] = (
         'Press Report beside the two buttons after the problem happened: it saves a zip and puts its summary in the '
         'clipboard. Post both in Help & Support on forum.bbport.de, and say what you did and what you saw. The report '
         'says by itself that it was the BETA.',
+     ])])
+NOTES['1.9.11'] = (
+    NOTES['1.9.10'][0],  # for everyone who comes from an older version
+    [('PLAY BETA', [
+        'Radeon cards: the screen no longer stays black or half black, the picture no longer tears, and FSR no longer '
+        'closes the game at the start.',
+        # the choice, the row, the page and the view are called what the launcher calls them in the player's language
+        lambda: ("Radeon cards: without tearing, the FPS stop at your screen's refresh rate, as in PLAY ORIGINAL. For "
+                 'more, choose {choice} under {row} on the {page} page ({view}).').format(
+                     choice=_(*dict(L.PRESENT_MODES)['Immediate']), row=_('Presentation', 'Режим показа кадров'),
+                     page=_('All graphics'), view=_('Expert view')),
+        'PCs with 8 GB of RAM: no more black picture or missing surfaces. PCs with 16 GB of RAM and a graphics card of '
+        'up to 8 GB: PLAY BETA uses less memory.',
+        'Cutscenes and texts come in the language you chose.',
+        'Saves of American, Japanese and Asian copies of the game show up in PLAY BETA too.',
+        'A save reaches the disk at once, so a power cut right after saving no longer destroys it.',
+        'Patch files of your own that are switched on only inside the file work as with PLAY ORIGINAL.',
+        "If a graphics driver cannot run AMD's FSR, PLAY BETA notices it at the start, takes another upscaler and says "
+        'so, instead of closing.',
+        "The first start after this update prepares the BETA's graphics once more. That can take a moment.",
+     ]),
+     ('PLAY BETA: picture', [
+        'The big trees of the Forbidden Woods no longer vanish when you come near.',
+        'Ultrawide and 16:10 screens: the world is no longer stretched.',
+        "Subtitles and fades are back in the game's cutscenes with DLSS and FSR.",
+        "The picture no longer shakes in Rom's lake and at the last boss of The Old Hunters.",
+        'The cutscene after Rom is drawn whole, and cutscenes no longer begin with stray shapes or a stop.',
+        "The game's movies run evenly at high frame rates.",
+        'Motion blur, depth of field and chromatic aberration stay off everywhere when you switch them off. In some '
+        'areas the BETA ignored these switches, and without an upscaler the picture could be smeared there.',
+        'Enemies on patrol walk smoothly at high frame rates.',
+        'Capes, coats and gowns move at high frame rates as they do at 30 FPS.',
+        'With DLSS, DLAA and FSR there is no trace of the old picture after a camera cut, and a little more detail while '
+        'you turn.',
+        'The picture is sharp on screens with Windows scaling above 100 %.',
+        'The picture is sharper when you play in a window.',
+        'Field of view: the same number now gives the same picture as in PLAY ORIGINAL. For a really wider view, set it '
+        "in the BETA's own menu (Insert).",
+        'Subtitles go away when you skip a movie.',
+     ]),
+     ('PLAY BETA: controls and menu', [
+        'Mouse side buttons, the number pad, key combinations and your own key for the in-game menu work.',
+        'F7 switches the mouse on in the game, also when it is off on the Controls page. A mouse pointer that is not '
+        'moved disappears after three seconds.',
+        'The button pictures follow the device you use, in the menus and in the world.',
+        'The in-game menu has ultrawide and custom picture sizes.',
+        '"Skip the logos" is in the in-game menu too.',
+     ]),
+     ('Steam', [
+        'Add to Steam is on the Play page now. It puts Bloodborne into your Steam library with its icon, cover, '
+        'background and logo.',
+        'Bloodborne BETA can have its own entry there. That one starts PLAY BETA; the entry Bloodborne starts PLAY '
+        'ORIGINAL, as before.',
+        'The game is in your library already? Press Add to Steam once more: your entry stays, with its play time, and '
+        'gets the pictures. In the same window you can take a game out again.',
+        'Your other games in Steam, and pictures you have chosen yourself, stay as they are.',
+     ]),
+     ('Mods & patches', [
+        'One faulty line in a patch file of your own no longer keeps the game from starting: only that patch is left out, '
+        'and Mods & patches says why.',
+     ]),
+     ('Saves', [
+        'Some editions of the game (US, Asian and Japanese ones, for example): PLAY BETA of version 1.9.10 kept its '
+        'hunters in another folder than PLAY ORIGINAL. When there are any, the Saves page lists them as "PLAY BETA of '
+        'version 1.9.10", with Import.',
+     ]),
+     ('Desktop shortcuts', [
+        'They work whatever your port folder is called: a $, a ` or letters of another alphabet in its name broke them.',
      ])])
 
 
@@ -597,7 +665,7 @@ class NewsPanel:
             tk.Label(box, text='ⓘ  ' + _('Important'), bg=theme.SURFACE, fg=theme.GOLD_LIGHT,
                      font=(theme.BODY_SEMI, 10)).pack(anchor='w', padx=px(14), pady=(px(10), 0))
             tk.Label(box, text=notice(), bg=theme.SURFACE, fg=theme.TEXT, font=(theme.BODY, 10), justify='left',
-                     wraplength=px(680)).pack(anchor='w', padx=px(14), pady=(px(4), px(12)))
+                     wraplength=px(656)).pack(anchor='w', padx=px(14), pady=(px(4), px(12)))
 
         body = tk.Frame(card, bg=theme.CARD)
         body.pack(fill='both', expand=True, padx=(px(28), px(12)))
@@ -608,12 +676,12 @@ class NewsPanel:
         scroll.pack(side='right', fill='y')
         text.pack(side='left', fill='both', expand=True)
         text.tag_configure('section', font=(theme.BODY_SEMI, 11), foreground=theme.GOLD_LIGHT,
-                           spacing1=px(10), spacing3=px(4))
-        text.tag_configure('item', lmargin1=px(4), lmargin2=px(20))
+                           spacing1=px(10), spacing3=px(4), rmargin=px(16))  # clear of the scroll bar
+        text.tag_configure('item', lmargin1=px(4), lmargin2=px(20), rmargin=px(16))
         for index, (section, items) in enumerate(sections):
             text.insert('end', ('\n' if index else '') + _(section) + '\n', 'section')
             for item in items:
-                text.insert('end', '•  ' + _(item) + '\n', 'item')
+                text.insert('end', '•  ' + (item() if callable(item) else _(item)) + '\n', 'item')
         text.configure(state='disabled')  # read only (still scrolls and selects)
 
         for key in ('<Escape>', '<Return>'):  # on the panel, which has the focus: the launcher's own stay

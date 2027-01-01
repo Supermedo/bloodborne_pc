@@ -401,16 +401,36 @@ def eboot_matches_patches(elf_path,app_version='01.09'):
     return matching_groups(elf_path,app_version)==set(PATCH_GROUPS)
 
 
+# The most one line can write: bb-probe takes no more, and no empty write either ("bad patch entry").
+LINE_BYTES=4096
+
+
+def short(text):
+    return text if len(text)<=40 else text[:40]+'...'
+
+
 def encode(line):
+    """The bytes a patch line writes. ValueError, in words for the player, for a line that cannot be read."""
     kind,value=line.get('Type'),line.get('Value')
-    if kind=='bytes': return bytes.fromhex(value.replace(' ',''))
-    if kind in ('bytes16','bytes32','bytes64'):
-        return int(value,0).to_bytes(int(kind[5:])//8,'little')
-    if kind=='float32': return struct.pack('<f',float(value))
-    if kind=='float64': return struct.pack('<d',float(value))
-    if kind=='utf8': return value.encode()+b'\0'
-    if kind=='utf16': return value.encode('utf-16-le')+b'\0\0'
-    raise ValueError(f'unsupported patch type {kind!r}')
+    if kind is None: raise ValueError('no Type')
+    if kind not in ('bytes','bytes16','bytes32','bytes64','float32','float64','utf8','utf16'):
+        raise ValueError(f'unsupported patch type {kind!r}')
+    if value is None: raise ValueError('no Value')
+    if not value.strip() and not kind.startswith('utf'): raise ValueError('an empty Value')
+    try:
+        if kind=='bytes': data=bytes.fromhex(value.replace(' ',''))
+        elif kind=='float32': data=struct.pack('<f',float(value))
+        elif kind=='float64': data=struct.pack('<d',float(value))
+        elif kind=='utf8': data=value.encode()+b'\0'
+        elif kind=='utf16': data=value.encode('utf-16-le')+b'\0\0'
+        else: data=int(value,0).to_bytes(int(kind[5:])//8,'little')
+    except OverflowError:  # below zero or too big
+        raise ValueError(f'the Value {short(value)!r} does not fit in {kind}') from None
+    except ValueError:
+        what={'bytes':'pairs of hex digits','float32':'a number like 1.5','float64':'a number like 1.5'}
+        raise ValueError(f'the Value {short(value)!r} is not {what.get(kind,"a number (hex needs 0x)")}') from None
+    if len(data)>LINE_BYTES: raise ValueError(f'{len(data)} bytes, {LINE_BYTES} at most in one line')
+    return data
 
 
 def compile_patches(xml, names, app_version, segments):
@@ -457,9 +477,11 @@ def port_patch_file(path, root):
     return Path(path).name.lower()=='bloodborne.xml' and ((port/'run.py').is_file() or (port/'bin'/'bb-probe.exe').is_file())
 
 
-def external_patches(directory, app_version='01.09', exclude=Path(__file__).resolve().parent.parent/'patches/Bloodborne.xml'):
+def external_patches(directory, app_version='01.09', exclude=Path(__file__).resolve().parent.parent/'patches/Bloodborne.xml',
+                     problems=None):
     """[(key, file, metadata)] of eboot patches for this version in directory/*.xml.
-    key is "<file name>/<patch name>" (the launcher's selection, patches.json)."""
+    key is "<file name>/<patch name>" (the launcher's selection, patches.json).
+    problems: a list that gets (file name, why) of the files that cannot be read at all (the Mods page)."""
     found=[]
     directory=Path(directory)
     for path in sorted(directory.glob('*.xml')) if directory.is_dir() else []:
@@ -467,9 +489,11 @@ def external_patches(directory, app_version='01.09', exclude=Path(__file__).reso
         # Left by another online app (a live map's play-log patch): not a patch for this port.
         if path.name.lower()=='bbbridge-live-map.xml': continue
         try:
+            if path.is_dir(): raise ValueError('a folder; put the .xml file itself here')  # "Extract all" makes one
             root=ET.parse(path).getroot()
-        except ET.ParseError as error:
+        except (ET.ParseError,LookupError,ValueError) as error:  # not XML, or in an encoding unknown here
             print(f'Patches: {path.name}: {error}',file=sys.stderr)
+            if problems is not None: problems.append((path.name,str(error)))
             continue
         if port_patch_file(path,root):
             print(f"Patches: {path} is a copy of the port's own patch file (another installation's "
@@ -494,17 +518,45 @@ def external_selection(found, config):
             if key in enabled or (key not in disabled and meta.get('isEnabled','false').lower()=='true')]
 
 
+def read_lines(meta):
+    """[(offset, bytes, Address)] of a patch's lines. ValueError with the reason and the line for one that cannot be
+    read: until 1.9.10 a missing Value or a number that does not fit its Type ended the whole start."""
+    found=[]
+    for number,line in enumerate(meta.iter('Line'),1):
+        address=(line.get('Address') or '').strip()
+        where=f'line {number} of the patch'+(f' ({short(address)})' if address else '')
+        try:
+            data=encode(line)
+            if not address: raise ValueError('no Address')
+            try:
+                offset=int(address,0)-EBOOT_BASE
+            except ValueError:
+                raise ValueError('the Address is not a number (hex needs 0x)') from None
+        except ValueError as error:
+            raise ValueError(f'{where}: {error}') from None
+        found.append((offset,data,address))
+    return found
+
+
+def unreadable(meta):
+    """Why every start leaves this patch out, or None: for the Mods page, which has no eboot. Whether its addresses are
+    inside the eboot is known at a start only (compile_external)."""
+    try:
+        read_lines(meta)
+    except ValueError as error:
+        return str(error)
+    return None
+
+
 def compile_external(selected, segments):
-    """Writes of the selected external patches; a patch with unsupported lines is skipped whole."""
+    """Writes of the selected external patches; a patch with a line that cannot be used is skipped whole."""
     writes=[]
     for key,_,meta in selected:
         try:
             ours=[]
-            for line in meta.iter('Line'):
-                offset=int(line.get('Address') or '',0)-EBOOT_BASE
-                data=encode(line)
+            for offset,data,address in read_lines(meta):
                 if not any(start<=offset and offset+len(data)<=end for start,end in segments):
-                    raise ValueError(f'address {line.get("Address")} is outside the eboot')
+                    raise ValueError(f'address {address} is outside the eboot')
                 ours.append((offset,data))
         except ValueError as error:
             print(f'Patches: skipped {key}: {error}',file=sys.stderr)

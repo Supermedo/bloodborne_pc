@@ -1,4 +1,7 @@
 from paths import ROOT
+import contextlib
+import io
+import json
 import os
 import shutil
 import struct
@@ -14,7 +17,7 @@ from patches import (EBOOT_BASE, FIXES, FPS_PRESETS, OUTPUT_SIZE, RESOLUTION_TEM
                      SCENE_WIDTH, UI_HEIGHT, UI_WIDTH, compile_patches,
                      render_size, resolution_writes, scaled_sizes, effect_patches,
                      validate_patch_requirements, external_patches, external_selection,
-                     compile_external, eboot_bytes, eboot_matches_patches, patch_fingerprint,
+                     compile_external, unreadable, LINE_BYTES, eboot_bytes, eboot_matches_patches, patch_fingerprint,
                      patch_sites, PATCH_GROUPS, image_groups, matching_groups, game_app_version, eboot_is_109,
                      EFFECTS, OFFLINE_ONLY, DEBUG_MENU, fair_play, online)
 
@@ -271,6 +274,190 @@ class ExternalPatchTests(unittest.TestCase):
             # A player's file of patches stays external.
             (copy / 'extra.xml').write_text(EXTERNAL)
             self.assertEqual(len(external_patches(copy)), 3)
+
+
+def a_patch(name, *lines, on=True):
+    """A patch of a player's own file for 1.09."""
+    return (f'<Metadata Title="Bloodborne" Name="{name}" AppVer="01.09" AppElf="eboot.bin" '
+            f'isEnabled="{"true" if on else "false"}"><PatchList>{"".join(lines)}</PatchList></Metadata>')
+
+
+def a_line(kind, value, address='0x00401010'):
+    """A line with these attributes, without the ones that are None."""
+    return '<Line' + ''.join(f' {name}="{text}"' for name, text in
+                             (('Type', kind), ('Address', address), ('Value', value)) if text is not None) + '/>'
+
+
+def own_file(folder, name, *parts, head=''):
+    path = Path(folder) / name
+    path.write_text(f'<?xml version="1.0" encoding="utf-8"?><Patch>{head}{"".join(parts)}</Patch>', encoding='utf-8')
+    return path
+
+
+class FaultyLineTests(unittest.TestCase):
+    """A player's own file with a line that cannot be read. Until 1.9.10 a missing Value and a number that does not fit
+    its Type ended the start with both PLAY buttons; now only the patch with that line is left out."""
+    # What is wrong: the line, and what the log and the Mods page say after "line 2 of the patch (its Address): ".
+    FAULTS = {
+        'a missing Value': (a_line('bytes', None), 'no Value'),
+        'a missing Value of a number': (a_line('bytes32', None), 'no Value'),
+        'a missing Value of a text': (a_line('utf8', None), 'no Value'),
+        'an empty Value': (a_line('bytes', ''), 'an empty Value'),
+        'a Value of spaces': (a_line('bytes', '  '), 'an empty Value'),
+        'an empty Value of a number': (a_line('bytes16', ''), 'an empty Value'),
+        'an empty Value of a float': (a_line('float32', ''), 'an empty Value'),
+        'a negative bytes16': (a_line('bytes16', '-1'), "the Value '-1' does not fit in bytes16"),
+        'a negative bytes32': (a_line('bytes32', '-1'), "the Value '-1' does not fit in bytes32"),
+        'a negative bytes64': (a_line('bytes64', '-0x10'), "the Value '-0x10' does not fit in bytes64"),
+        'a negative number in bytes': (a_line('bytes', '-1'), "the Value '-1' is not pairs of hex digits"),
+        'too big for bytes16': (a_line('bytes16', '0x10000'), "the Value '0x10000' does not fit in bytes16"),
+        'too big for bytes32': (a_line('bytes32', '4294967296'), "the Value '4294967296' does not fit in bytes32"),
+        'too big for bytes64': (a_line('bytes64', '0x1' + '0' * 16),
+                                "the Value '0x10000000000000000' does not fit in bytes64"),
+        'too big for float32': (a_line('float32', '1e39'), "the Value '1e39' does not fit in float32"),
+        'too much for one line of bytes': (a_line('bytes', '90' * 4097), '4097 bytes, 4096 at most in one line'),
+        'too long a text': (a_line('utf8', 'a' * 4096), '4097 bytes, 4096 at most in one line'),
+        'a word in bytes': (a_line('bytes', 'jump'), "the Value 'jump' is not pairs of hex digits"),
+        'half a byte': (a_line('bytes', '909'), "the Value '909' is not pairs of hex digits"),
+        'bytes with 0x': (a_line('bytes', '0x90'), "the Value '0x90' is not pairs of hex digits"),
+        'a word in bytes16': (a_line('bytes16', 'jump'), "the Value 'jump' is not a number (hex needs 0x)"),
+        'a word in bytes32': (a_line('bytes32', '3F800000'), "the Value '3F800000' is not a number (hex needs 0x)"),
+        'a word in bytes64': (a_line('bytes64', 'jump'), "the Value 'jump' is not a number (hex needs 0x)"),
+        'a word in float32': (a_line('float32', '1,5'), "the Value '1,5' is not a number like 1.5"),
+        'a word in float64': (a_line('float64', 'jump'), "the Value 'jump' is not a number like 1.5"),
+        'a long word': (a_line('bytes', 'jump' * 20), f"the Value '{'jump' * 10}...' is not pairs of hex digits"),
+        'a missing Address': (a_line('bytes', '90', None), 'no Address'),
+        'an empty Address': (a_line('bytes', '90', ''), 'no Address'),
+        'an Address without 0x': (a_line('bytes', '90', '01A00000'), 'the Address is not a number (hex needs 0x)'),
+        'a word as Address': (a_line('bytes', '90', 'jump'), 'the Address is not a number (hex needs 0x)'),
+        'a missing Type': (a_line(None, '90'), 'no Type'),
+        'an unknown Type': (a_line('byte', '0x90'), "unsupported patch type 'byte'"),
+        'a pattern': (a_line('mask', '90', '48 8B ?? 90'), "unsupported patch type 'mask'"),
+        'a long pattern': (a_line('mask', '90', '48 8B' + ' ??' * 20), "unsupported patch type 'mask'"),
+    }
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.own = self.folder / 'patches'
+        self.own.mkdir()
+
+    def compiled(self, config=None):
+        """(the writes, what the log says) of the player's files."""
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+            writes = compile_external(external_selection(external_patches(self.own), config), SEGMENTS)
+        return writes, said.getvalue().splitlines()
+
+    def test_only_that_patch_is_left_out(self):
+        own_file(self.own, 'b.xml', a_patch('Another file', a_line('bytes16', '0x1234', '0x00405000')))
+        for fault, (line, why) in self.FAULTS.items():
+            with self.subTest(fault):
+                own_file(self.own, 'a.xml', a_patch('Before', a_line('bytes', '9090', '0x00401000')),
+                         a_patch('It', a_line('bytes', 'CC', '0x00402000'), line, a_line('bytes', 'CC', '0x00403000')),
+                         a_patch('After', a_line('float32', '1.5', '0x00404000')))
+                writes, said = self.compiled()
+                self.assertEqual(writes, [(0x1000, b'\x90\x90'), (0x4000, struct.pack('<f', 1.5)),
+                                          (0x5000, b'\x34\x12')])
+                self.assertEqual([text for text in said if 'skipped' in text],
+                                 [f'Patches: skipped a.xml/It: {self.problem(line, why)}'])
+                self.assertEqual([text for text in said if 'external' in text],
+                                 ['Patches: external a.xml/Before (1 writes)', 'Patches: external a.xml/After (1 writes)',
+                                  'Patches: external b.xml/Another file (1 writes)'])
+                # The same words for the Mods page, and none for the good ones.
+                self.assertEqual([unreadable(meta) for _key, _path, meta in external_patches(self.own)],
+                                 [None, self.problem(line, why), None, None])
+
+    @staticmethod
+    def problem(line, why):
+        address = ET.fromstring(line).get('Address')
+        if address and len(address) > 40:
+            address = address[:40] + '...'
+        return 'line 2 of the patch' + (f' ({address})' if address else '') + f': {why}'
+
+    def test_the_start_goes_on(self):
+        """patches.py as run.py starts it, on a blank image of the game's size: with all these faults in one file and
+        without them it ends well, and the game gets the same writes, byte for byte."""
+        header = bytearray(elf_image(bytes(0x1000)))
+        struct.pack_into('<Q', header, 0x40 + 0x28, 0x6000000)
+        (self.folder / 'eboot.elf').write_bytes(bytes(header))
+        (self.folder / 'bbport.ini').write_text('skip_intro=1\n')
+        good = a_patch('Good', a_line('bytes', '9090', '0x00401000'))
+        env = {key: value for key, value in os.environ.items() if key not in ('BB_ONLINE', 'BB_PROBE')}
+
+        def start():
+            played = subprocess.run([sys.executable, str(ROOT / 'scripts/patches.py'), '--out', str(self.folder),
+                                     '--fps', '60', '--settings', str(self.folder / 'bbport.ini'),
+                                     '--game-dir', str(self.folder), '--patches-dir', str(self.own),
+                                     '--patches-config', str(self.folder / 'patches.json')],
+                                    capture_output=True, text=True, env={**env, 'BB_FORCE_PATCHES': '1'})
+            self.assertEqual(played.returncode, 0, played.stderr)
+            self.assertIn('external own.xml/Good (1 writes)', played.stdout)
+            return (self.folder / 'patches.bin').read_bytes(), played.stderr
+        own_file(self.own, 'own.xml', good)
+        without, said = start()
+        self.assertNotIn('skipped', said)
+        own_file(self.own, 'own.xml', *(a_patch(fault, a_line('bytes', 'CC', '0x00402000'), line)
+                                        for fault, (line, _why) in self.FAULTS.items()), good)
+        with_them, said = start()
+        self.assertEqual(with_them, without)
+        for fault, (line, why) in self.FAULTS.items():
+            self.assertIn(f'Patches: skipped own.xml/{fault}: {self.problem(line, why)}', said)
+
+    def test_what_just_fits(self):
+        long_text = 'a' * (LINE_BYTES - 1)
+        fits = {('bytes', '90' * LINE_BYTES): b'\x90' * LINE_BYTES, ('bytes', ' 90 9 0'): b'\x90\x90',
+                ('bytes16', '0'): bytes(2), ('bytes16', '0xFFFF'): b'\xff' * 2,
+                ('bytes32', '4294967295'): b'\xff' * 4, ('bytes64', '0xFFFFFFFFFFFFFFFF'): b'\xff' * 8,
+                ('float32', '-3.4e38'): struct.pack('<f', -3.4e38), ('float64', '1e39'): struct.pack('<d', 1e39),
+                ('utf8', long_text): long_text.encode() + b'\0',
+                ('utf8', ''): b'\0', ('utf16', ''): b'\0\0'}  # an empty text: its end only
+        for (kind, value), data in fits.items():
+            with self.subTest(kind=kind, value=value[:20]):
+                own_file(self.own, 'a.xml', a_patch('It', a_line(kind, value)))
+                self.assertEqual(self.compiled()[0], [(0x1010, data)])
+
+    def test_a_text_as_it_stands(self):
+        """XML's own signs (&amp;) are read, nothing else is: a backslash stays one. A closing zero follows."""
+        own_file(self.own, 'a.xml', a_patch('8', a_line('utf8', r'a&amp;b\n\0%s&#10;ü')),
+                 a_patch('16', a_line('utf16', r'a&amp;\nü')))
+        self.assertEqual([data for _offset, data in self.compiled()[0]],
+                         [b'a&b\\n\\0%s\n\xc3\xbc\0', b'a\0&\0\\\0n\0\xfc\0\0\0'])
+
+    @unittest.skipUnless(os.name == 'nt', "the order of file names is Windows' there")
+    def test_the_later_file_wins(self):
+        """By the files' names, without regard to capitals, then as they stand in the file. What switched a patch on
+        and the order in patches.json do not matter."""
+        names = ['B.xml', 'a.xml', 'C.xml', '10.xml', '9.xml', '_.xml']
+        itself = ['a.xml/2', '9.xml/2']  # on through their own file
+        for name in names:
+            own_file(self.own, name, a_patch('2', a_line('utf8', name + ' 2'), on=f'{name}/2' in itself),
+                     a_patch('1', a_line('utf8', name + ' 1'), on=False))
+        on = [key for name in names for key in (f'{name}/1', f'{name}/2') if key not in itself]
+        config = self.folder / 'patches.json'
+        in_order = ['10.xml', '9.xml', '_.xml', 'a.xml', 'B.xml', 'C.xml']
+        expected = [f'{name} {patch}' for name in in_order for patch in '21']
+        for order in (on, on[::-1]):
+            config.write_text(json.dumps({'enabled': order, 'disabled': []}))
+            self.assertEqual([data[:-1].decode() for _offset, data in self.compiled(config)[0]], expected)
+
+    def test_a_file_that_cannot_be_read(self):
+        own_file(self.own, 'good.xml', a_patch('Good', a_line('bytes', '90')))
+        (self.own / 'broken.xml').write_text('<Patch>')
+        (self.own / 'chinese.xml').write_bytes('<?xml version="1.0" encoding="GB2312"?><Patch/>'.encode('gb2312'))
+        (self.own / 'nowhere.xml').write_bytes(b'<?xml version="1.0" encoding="nowhere"?><Patch/>')
+        (self.own / 'unpacked.xml').mkdir()
+        problems, said = [], io.StringIO()
+        with contextlib.redirect_stderr(said):
+            found = external_patches(self.own, problems=problems)
+            self.assertEqual([key for key, _path, _meta in found], ['good.xml/Good'])
+            self.assertEqual(len(external_patches(self.own)), 1)
+        self.assertEqual([name for name, _why in problems],
+                         ['broken.xml', 'chinese.xml', 'nowhere.xml', 'unpacked.xml'])
+        for name, why in problems:
+            self.assertTrue(why)
+            self.assertEqual(said.getvalue().count(f'Patches: {name}: {why}\n'), 2)
 
 
 FINGERPRINTED = """<?xml version="1.0"?>

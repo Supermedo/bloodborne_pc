@@ -24,13 +24,15 @@ Starting
   files, Cheats, Your PC, Advanced) appear with the "Expert view" switch at its bottom; the game
   folder can be changed later on "Game files".
 - The launcher has two buttons. PLAY ORIGINAL starts the port as it always was. PLAY BETA starts
-  a new engine that is still being tested (see "PLAY BETA" below). Play Bloodborne.exe, Steam and
-  shortcuts start what PLAY ORIGINAL starts.
+  a new engine that is still being tested (see "PLAY BETA" below). Play Bloodborne.exe, shortcuts
+  and the entry Bloodborne in Steam start what PLAY ORIGINAL starts.
 - Play Bloodborne.exe starts the game straight away with the settings saved in the launcher,
   without opening it. Set things up once in Bloodborne.exe, then use Play Bloodborne.exe (or a
-  shortcut to it, or "Add to Steam" on "Launcher customization"). If no game folder is chosen
-  yet it opens the launcher. Bloodborne.exe --play does the same. The log goes to
-  user\last_run.log.
+  shortcut to it, or "Add to Steam"). If no game folder is chosen yet it opens the launcher.
+  Bloodborne.exe --play does the same. The log goes to user\last_run.log.
+- "Add to Steam" (the Play page, or Launcher customization) puts Bloodborne in your Steam library
+  with its icon and cover, and Bloodborne BETA beside it if you want: that one starts PLAY BETA.
+  The same window takes a game out again. Steam closes for a moment while the launcher does it.
 - Launcher customization -> "Desktop shortcut" puts Bloodborne on the desktop.
 - Updates: when a new version is out, the launcher shows it at the bottom left; "Update"
   downloads and installs it and opens the launcher again (saves, settings and mods are kept).

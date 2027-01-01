@@ -56,12 +56,14 @@ https://nativeretro.com/
   physics, the Japanese/Asian button layout with Circle to confirm and Cross to dodge).
 - **Game effects** on and off: chromatic aberration, depth of field, motion blur, SSAO, the
   game's own AA, dynamic light shadows, screen-space reflections, model detail.
-- **Field of view** from 30 to 90 degrees (the game has 43), for every camera of the game.
+- **Field of view** of the camera behind the hunter (43 degrees in the game): up to 48 degrees with
+  PLAY ORIGINAL, where the game's own camera stops, and up to 90 with PLAY BETA, in its own menu (Insert).
 - **Mute in the background:** optionally silent while the game window is not in focus; the
   mouse is released then too.
 - **Mods and third-party patches**, loaded without changing your game files.
 - **DLC** from your own dump (The Old Hunters on base-game dumps), with a DLC folder setting.
-- **Add to Steam** puts the game in your Steam library in one click.
+- **Add to Steam** puts the game in your Steam library with its icon and cover, and PLAY BETA beside it if
+  you want.
 - **`Play Bloodborne.exe`** starts the game straight away with your saved settings (good for a
   desktop shortcut).
 - **PLAY BETA:** a second button for a new engine that is still being tested ([PLAY BETA](#play-beta)).
@@ -115,8 +117,8 @@ made for shadPS4 can be copied over it), including mouse look: see [docs/INPUT.m
 ## PLAY BETA
 
 The launcher has two buttons. **PLAY ORIGINAL** starts the port as it always was, and so do
-`Play Bloodborne.exe`, Steam and shortcuts. **PLAY BETA** starts a new engine that is still being
-tested:
+`Play Bloodborne.exe`, the entry Bloodborne in Steam and shortcuts. **PLAY BETA** starts a new engine
+that is still being tested (so does the entry Bloodborne BETA in Steam):
 
 - On our weakest test PC (GTX 1650, 4 GB) it was about 12 % faster than PLAY ORIGINAL at the same spot
   (measured against version 1.9.8.8). Other PCs can differ.

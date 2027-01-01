@@ -79,7 +79,7 @@ WORDS = {
     'mute_unfocused': 'ton stumm sound mute hintergrund lautstarke volume audio',
     'cheat_no_death': 'unsterblich unverwundbar nie sterben god mode godmode immortal invincible',
     'button:shortcut': 'desktop verknupfung verknuepfung shortcut icon symbol',
-    'button:steam': 'steam bibliothek library non-steam deck',
+    'button:steam': 'steam bibliothek library non-steam deck cover icon bild symbol titelbild big picture beta',
     'button:seamless_shortcut': 'seamless coop co-op desktop verknupfung verknuepfung shortcut icon symbol',
     'button:seamless_steam': 'seamless coop co-op steam bibliothek library non-steam deck',
     'button:port_folder': 'ordner port folder installation explorer',

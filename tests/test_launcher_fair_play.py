@@ -73,6 +73,17 @@ class FairPlayTests(unittest.TestCase):
     def test_what_stays_off_online_is_named(self):
         self.assertEqual(self.ui.offline_only_on(), ['Never die', 'Free camera', 'extra.xml/On'])
 
+    def test_a_patch_no_start_can_use_is_not_named(self):
+        # Before the Mods page was drawn: from the files themselves.
+        self.ui.patch_vars = {}
+        self.ui.app['patches_dir'] = str(self.folder / 'own')
+        (self.folder / 'own').mkdir()
+        (self.folder / 'own' / 'a.xml').write_text('<Patch>' + ''.join(
+            f'<Metadata Name="{name}" AppVer="01.09" isEnabled="true"><PatchList><Line Type="bytes32" '
+            f'Address="0x401000" Value="{value}"/></PatchList></Metadata>'
+            for name, value in (('Good', '1'), ('Too big', '0x100000000'), ('Below zero', '-1'))) + '</Patch>')
+        self.assertEqual(self.ui.offline_only_on(), ['Never die', 'Free camera', 'a.xml/Good'])
+
     def test_play_asks_online_without_them_or_offline_with_them(self):
         env = self.play(True)
         self.assertIn('Never die, Free camera, extra.xml/On', self.ui.messagebox.askyesnocancel.call_args.args[1])

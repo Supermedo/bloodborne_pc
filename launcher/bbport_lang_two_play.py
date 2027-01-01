@@ -20,8 +20,8 @@ KEYS = [
     'Before the first start of the BETA',
     'The new engine stopped with an error (code {code}).\n\n{original} starts the port you know. Please tell us with '
     'the {report} button: it saves what happened.',
-    'There are two buttons now. {original} is the port you know: nothing changes in it, and every other way to start '
-    'the game (Steam, shortcuts) uses it. {beta} starts a new engine that is still being tested. Try it, and tell us '
+    'There are two buttons now. {original} is the port you know: nothing changes in it, and your entry in Steam and '
+    'your shortcuts start it as before. {beta} starts a new engine that is still being tested. Try it, and tell us '
     'with the {report} button how it runs on your PC.',
 ]
 TEXTS = {
@@ -39,8 +39,8 @@ TEXTS = {
            'Перед первым запуском BETA',
            'Новый движок остановился с ошибкой (код {code}).\n\n«{original}» запускает порт, который вы знаете. '
            'Пожалуйста, сообщите нам кнопкой «{report}»: она сохраняет, что произошло.',
-           'Теперь здесь две кнопки. «{original}» — порт, который вы знаете: в нём ничего не меняется, и все другие '
-           'способы запуска (Steam, ярлыки) используют его. «{beta}» запускает новый движок, который ещё проверяется. '
+           'Теперь здесь две кнопки. «{original}» — порт, который вы знаете: в нём ничего не меняется, а ваша игра в '
+           'Steam и ярлыки запускают его, как раньше. «{beta}» запускает новый движок, который ещё проверяется. '
            'Попробуйте его и сообщите нам кнопкой «{report}», как он работает на вашем ПК.'],
     'ar': ['محرك جديد (تجريبي)', 'المنفذ الذي تعرفه',
            'يشغّل «{beta}» اللعبة بمحرك جديد. هذه نسخة تجريبية: ما زالت قيد الاختبار، وقد تحدث مشكلات.',
@@ -56,9 +56,9 @@ TEXTS = {
            'قبل أول تشغيل لنسخة BETA',
            'توقف المحرك الجديد بخطأ (الرمز {code}).\n\nيشغّل «{original}» المنفذ الذي تعرفه. نرجو إخبارنا بزر '
            '«{report}»: فهو يحفظ ما حدث.',
-           'يوجد الآن زران. «{original}» هو المنفذ الذي تعرفه: لا يتغير فيه شيء، وكل طرق التشغيل الأخرى (Steam '
-           'والاختصارات) تستخدمه. «{beta}» يشغّل محركًا جديدًا ما زال قيد الاختبار. جرّبه وأخبرنا بزر «{report}» كيف '
-           'يعمل على جهازك.'],
+           'يوجد الآن زران. «{original}» هو المنفذ الذي تعرفه: لا يتغير فيه شيء، ولعبتك في Steam واختصاراتك تشغّله كما '
+           'في السابق. «{beta}» يشغّل محركًا جديدًا ما زال قيد الاختبار. جرّبه وأخبرنا بزر «{report}» كيف يعمل على '
+           'جهازك.'],
     'es': ['Motor nuevo (beta)', 'El port que conoces',
            '«{beta}» inicia el juego con un motor nuevo. Es una beta: todavía está en pruebas y algo puede fallar.',
            'En nuestro PC de pruebas más modesto fue cerca de un 12 % más rápido que «{original}» (frente a la '
@@ -74,9 +74,9 @@ TEXTS = {
            'Antes del primer inicio de la BETA',
            'El motor nuevo se detuvo con un error (código {code}).\n\n«{original}» inicia el port que conoces. '
            'Cuéntanoslo con el botón «{report}»: guarda lo que ha pasado.',
-           'Ahora hay dos botones. «{original}» es el port que conoces: no cambia nada en él, y las demás formas de '
-           'iniciar el juego (Steam, accesos directos) lo usan. «{beta}» inicia un motor nuevo que todavía está en '
-           'pruebas. Pruébalo y cuéntanos con el botón «{report}» cómo funciona en tu PC.'],
+           'Ahora hay dos botones. «{original}» es el port que conoces: no cambia nada en él, y tu entrada de Steam y '
+           'tus accesos directos lo inician como antes. «{beta}» inicia un motor nuevo que todavía está en pruebas. '
+           'Pruébalo y cuéntanos con el botón «{report}» cómo funciona en tu PC.'],
     'pt': ['Motor novo (beta)', 'O port que você conhece',
            '"{beta}" inicia o jogo com um motor novo. É uma beta: ainda está em testes e algo pode dar errado.',
            'No nosso PC de testes mais fraco, foi cerca de 12% mais rápido que "{original}" (comparado à versão '
@@ -91,8 +91,8 @@ TEXTS = {
            'Antes do primeiro início da BETA',
            'O motor novo parou com um erro (código {code}).\n\n"{original}" inicia o port que você conhece. Por favor, '
            'avise-nos com o botão "{report}": ele salva o que aconteceu.',
-           'Agora há dois botões. "{original}" é o port que você conhece: nada muda nele, e todas as outras formas de '
-           'iniciar o jogo (Steam, atalhos) o usam. "{beta}" inicia um motor novo que ainda está em testes. Experimente '
+           'Agora há dois botões. "{original}" é o port que você conhece: nada muda nele, e a sua entrada na Steam e '
+           'os seus atalhos o iniciam como antes. "{beta}" inicia um motor novo que ainda está em testes. Experimente '
            'e conte para nós, com o botão "{report}", como ele roda no seu PC.'],
     'fr': ['Nouveau moteur (bêta)', 'Le portage que vous connaissez',
            '« {beta} » lance le jeu avec un nouveau moteur. C’est une bêta : il est encore en test, et des problèmes '
@@ -110,9 +110,9 @@ TEXTS = {
            'Avant le premier lancement de la BETA',
            'Le nouveau moteur s’est arrêté avec une erreur (code {code}).\n\n« {original} » lance le portage que vous '
            'connaissez. Dites-le-nous avec le bouton « {report} » : il enregistre ce qui s’est passé.',
-           'Il y a maintenant deux boutons. « {original} » est le portage que vous connaissez : rien n’y change, et tous '
-           'les autres moyens de lancer le jeu (Steam, raccourcis) l’utilisent. « {beta} » lance un nouveau moteur encore '
-           'en test. Essayez-le et dites-nous avec le bouton « {report} » comment il tourne sur votre PC.'],
+           'Il y a maintenant deux boutons. « {original} » est le portage que vous connaissez : rien n’y change, et '
+           'votre entrée dans Steam et vos raccourcis le lancent comme avant. « {beta} » lance un nouveau moteur '
+           'encore en test. Essayez-le et dites-nous avec le bouton « {report} » comment il tourne sur votre PC.'],
     'de': ['Neue Engine (Beta)', 'Der Port, den du kennst',
            '„{beta}“ startet das Spiel mit einer neuen Engine. Sie ist eine Beta: Sie wird noch getestet, und es kann '
            'etwas schiefgehen.',
@@ -128,9 +128,9 @@ TEXTS = {
            'Vor dem ersten Start der BETA',
            'Die neue Engine wurde mit einem Fehler beendet (Code {code}).\n\n„{original}“ startet den Port, den du '
            'kennst. Bitte melde es uns mit dem Knopf „{report}“: Er speichert, was passiert ist.',
-           'Es gibt jetzt zwei Knöpfe. „{original}“ ist der Port, den du kennst: Daran ändert sich nichts, und jeder '
-           'andere Weg ins Spiel (Steam, Verknüpfungen) nutzt ihn. „{beta}“ startet eine neue Engine, die noch getestet '
-           'wird. Probiere sie aus und melde uns mit dem Knopf „{report}“, wie sie auf deinem PC läuft.'],
+           'Es gibt jetzt zwei Knöpfe. „{original}“ ist der Port, den du kennst: Daran ändert sich nichts, und dein '
+           'Eintrag in Steam und deine Verknüpfungen starten ihn wie bisher. „{beta}“ startet eine neue Engine, die '
+           'noch getestet wird. Probiere sie aus und melde uns mit dem Knopf „{report}“, wie sie auf deinem PC läuft.'],
     'it': ['Motore nuovo (beta)', 'Il port che conosci',
            '"{beta}" avvia il gioco con un motore nuovo. È una beta: è ancora in prova e qualcosa può andare storto.',
            'Sul nostro PC di prova meno potente è stato circa il 12% più veloce di "{original}" (confrontato con la '
@@ -145,9 +145,9 @@ TEXTS = {
            'Prima del primo avvio della BETA',
            'Il motore nuovo si è chiuso con un errore (codice {code}).\n\n"{original}" avvia il port che conosci. Faccelo '
            'sapere con il pulsante "{report}": salva quello che è successo.',
-           'Ora ci sono due pulsanti. "{original}" è il port che conosci: non cambia nulla, e tutti gli altri modi di '
-           'avviare il gioco (Steam, collegamenti) lo usano. "{beta}" avvia un motore nuovo ancora in prova. Provalo e '
-           'facci sapere con il pulsante "{report}" come gira sul tuo PC.'],
+           'Ora ci sono due pulsanti. "{original}" è il port che conosci: non cambia nulla, e la tua voce in Steam e i '
+           'tuoi collegamenti lo avviano come prima. "{beta}" avvia un motore nuovo ancora in prova. Provalo e facci '
+           'sapere con il pulsante "{report}" come gira sul tuo PC.'],
     'pl': ['Nowy silnik (beta)', 'Port, który znasz',
            '„{beta}” uruchamia grę na nowym silniku. To beta: silnik jest wciąż testowany i coś może pójść nie tak.',
            'Na naszym najsłabszym komputerze był o około 12% szybszy niż „{original}” (w porównaniu z wersją '
@@ -162,9 +162,9 @@ TEXTS = {
            'Przed pierwszym uruchomieniem BETA',
            'Nowy silnik zakończył działanie z błędem (kod {code}).\n\n„{original}” uruchamia port, który znasz. Daj nam '
            'znać przyciskiem „{report}”: zapisuje on, co się stało.',
-           'Są teraz dwa przyciski. „{original}” to port, który znasz: nic się w nim nie zmienia, a wszystkie inne '
-           'sposoby uruchamiania gry (Steam, skróty) używają właśnie jego. „{beta}” uruchamia nowy silnik, który jest '
-           'jeszcze testowany. Wypróbuj go i daj nam znać przyciskiem „{report}”, jak działa na twoim komputerze.'],
+           'Są teraz dwa przyciski. „{original}” to port, który znasz: nic się w nim nie zmienia, a twój wpis w Steam '
+           'i twoje skróty uruchamiają go jak dotąd. „{beta}” uruchamia nowy silnik, który jest jeszcze testowany. '
+           'Wypróbuj go i daj nam znać przyciskiem „{report}”, jak działa na twoim komputerze.'],
     'tr': ['Yeni motor (beta)', 'Bildiğin port',
            '"{beta}" oyunu yeni bir motorla başlatır. Bu bir beta: hâlâ test ediliyor ve bir şeyler ters gidebilir.',
            'En zayıf test bilgisayarımızda "{original}" ile (sürüm 1.9.8.8) karşılaştırıldığında yaklaşık %12 daha '
@@ -179,8 +179,8 @@ TEXTS = {
            'BETA ilk kez başlatılmadan önce',
            'Yeni motor bir hatayla durdu (kod {code}).\n\n"{original}" bildiğin portu başlatır. Lütfen "{report}" '
            'düğmesiyle bize bildir: ne olduğunu kaydeder.',
-           'Artık iki düğme var. "{original}" bildiğin port: onda hiçbir şey değişmez ve oyunu başlatmanın diğer tüm '
-           'yolları (Steam, kısayollar) onu kullanır. "{beta}" hâlâ test edilen yeni bir motoru başlatır. Dene ve '
+           'Artık iki düğme var. "{original}" bildiğin port: onda hiçbir şey değişmez ve Steam’deki oyunun ile '
+           'kısayolların onu eskisi gibi başlatır. "{beta}" hâlâ test edilen yeni bir motoru başlatır. Dene ve '
            'bilgisayarında nasıl çalıştığını "{report}" düğmesiyle bize bildir.'],
     'zh': ['新引擎（测试版）', '你熟悉的移植版',
            '“{beta}”使用新引擎启动游戏。这是测试版：仍在测试中，可能会出现问题。',
@@ -195,8 +195,8 @@ TEXTS = {
            '首次启动 BETA 之前',
            '新引擎因错误而停止（代码 {code}）。\n\n“{original}”会启动你熟悉的移植版。请通过“{report}”按钮告诉我们：'
            '它会保存发生的情况。',
-           '现在有两个按钮。“{original}”是你熟悉的移植版：它没有任何变化，其他启动方式（Steam、快捷方式）也都使用它。'
-           '“{beta}”会启动仍在测试中的新引擎。请试一试，并通过“{report}”按钮告诉我们它在你的电脑上运行得如何。'],
+           '现在有两个按钮。“{original}”是你熟悉的移植版：它没有任何变化，你在 Steam 中的条目和快捷方式仍会像以前一样启'
+           '动它。“{beta}”会启动仍在测试中的新引擎。请试一试，并通过“{report}”按钮告诉我们它在你的电脑上运行得如何。'],
     'ja': ['新エンジン（ベータ）', 'いつもの移植版',
            '「{beta}」は新しいエンジンでゲームを起動します。ベータ版です。まだテスト中のため、問題が起きることがあります。',
            '最も性能の低いテスト用 PC では「{original}」より約 12% 速く動きました（1.9.8.8 版との比較）。ほかの PC では異なる場合があります。',
@@ -210,8 +210,8 @@ TEXTS = {
            'BETA の初回起動前',
            '新しいエンジンがエラーで停止しました（コード {code}）。\n\n「{original}」でいつもの移植版を起動できます。'
            '「{report}」ボタンで知らせてください。何が起きたかが保存されます。',
-           'ボタンが 2 つになりました。「{original}」はいつもの移植版です。何も変わらず、ほかの起動方法（Steam、'
-           'ショートカット）もこちらを使います。「{beta}」はまだテスト中の新しいエンジンを起動します。試してみて、お使いの '
+           'ボタンが 2 つになりました。「{original}」はいつもの移植版です。何も変わらず、Steam の項目とショートカットも'
+           '今までどおりこちらを起動します。「{beta}」はまだテスト中の新しいエンジンを起動します。試してみて、お使いの '
            'PC での動作を「{report}」ボタンで知らせてください。'],
     'ko': ['새 엔진 (베타)', '익숙한 포트',
            '"{beta}"는 새 엔진으로 게임을 시작합니다. 베타 버전으로 아직 테스트 중이며 문제가 생길 수 있습니다.',
@@ -226,9 +226,9 @@ TEXTS = {
            'BETA를 처음 시작하기 전',
            '새 엔진이 오류로 중지되었습니다 (코드 {code}).\n\n"{original}"은 익숙한 포트를 시작합니다. "{report}" 버튼으로 '
            '알려 주세요. 무슨 일이 있었는지 저장됩니다.',
-           '이제 버튼이 두 개입니다. "{original}"은 익숙한 포트로, 바뀌는 것이 없으며 다른 모든 실행 방법(Steam, 바로 '
-           '가기)도 이것을 사용합니다. "{beta}"는 아직 테스트 중인 새 엔진을 시작합니다. 사용해 보고 PC에서 어떻게 '
-           '실행되는지 "{report}" 버튼으로 알려 주세요.'],
+           '이제 버튼이 두 개입니다. "{original}"은 익숙한 포트로, 바뀌는 것이 없으며 Steam에 추가한 게임과 바로 '
+           '가기도 예전처럼 이것을 시작합니다. "{beta}"는 아직 테스트 중인 새 엔진을 시작합니다. 사용해 보고 PC에서 '
+           '어떻게 실행되는지 "{report}" 버튼으로 알려 주세요.'],
 }
 
 for _language, _texts in TEXTS.items():
