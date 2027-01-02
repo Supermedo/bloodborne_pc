@@ -60,6 +60,17 @@ class NewsTests(unittest.TestCase):
                 self.assertRegex(L._(*rebirth), '^' + re.escape(row) + r'\s*[:：]')
                 self.assertEqual(page, L._(*dict(L.NAV_SIMPLE)['gameplay']))
 
+    def test_1_9_13_names_the_reflections_and_keeps_the_box(self):
+        """The option by its name on the All graphics page in the player's language, and the box on the two PLAY buttons
+        for everyone who comes from a version before them."""
+        notice, sections = bbport_news.notes('1.9.13')
+        self.assertIs(notice, bbport_news.notes('1.9.10')[0])
+        reflections = next(texts for key, texts, _on in L.EFFECTS if key == 'effect_ssr')
+        line, = [item for _title, items in sections for item in items if callable(item)]
+        for lang, _names in bbport_lang.LANGUAGE_NAMES:
+            with self.subTest(lang=lang), mock.patch.object(L, 'LANG', lang or 'en'):
+                self.assertTrue(line().startswith(f'With "{L._(*reflections)}" on, '), line())
+
     def test_shown_once_per_version(self):
         for seen, opened in (('1.9.4', 1), ('1.9.5 beta 9', 1), ('', 1), (L.VERSION_TEXT, 0)):
             app = FakeApp(seen)

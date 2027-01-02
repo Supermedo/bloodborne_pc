@@ -644,6 +644,17 @@ NOTES['1.9.12'] = (
                      page=_(*dict(L.NAV_SIMPLE)['gameplay'])),
         'New row "Monitor" in the in-game menu (Insert) when you have more than one screen.',
      ])])
+NOTES['1.9.13'] = (
+    NOTES['1.9.10'][0],  # for everyone who comes from an older version
+    [('PLAY BETA', [
+        'The camera stays close to a running hunter, as in PLAY ORIGINAL. Before, it trailed behind like on a rubber '
+        'band.',
+        'New row "Camera" in the in-game menu (Insert), page Game: "Close", or "Soft, as on the PS4" if you liked it '
+        'before.',
+        # the option is called what the launcher calls it in the player's language
+        lambda: 'With "{option}" on, small lights no longer flash on the floor.'.format(
+            option=_(*dict(effect[:2] for effect in L.EFFECTS)['effect_ssr'])),
+     ])])
 
 
 
