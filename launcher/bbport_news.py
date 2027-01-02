@@ -629,6 +629,21 @@ NOTES['1.9.11'] = (
      ('Desktop shortcuts', [
         'They work whatever your port folder is called: a $, a ` or letters of another alphabet in its name broke them.',
      ])])
+NOTES['1.9.12'] = (
+    NOTES['1.9.10'][0],  # for everyone who comes from an older version
+    [('PLAY BETA', [
+        'Trees no longer vanish while you turn the camera (Fishing Hamlet, Forbidden Woods).',
+        'PCs with 8 GB of RAM and a Radeon card: no more moments with a black or one-colour picture.',
+        'Radeon cards: FSR takes about 500 MB less memory.',
+        # the rows and the page are called what the launcher calls them in the player's language
+        lambda: ('With "{row}" on, the FPS come closer to your screen\'s refresh rate: 162 instead of 157 at 165 '
+                 'Hz.').format(row=_('Variable refresh rate (VRR)', 'Переменная частота (VRR)')),
+        lambda: ('New row "Rebirth" in the Doll\'s menu: lower attributes and get the Blood Echoes back. "{row}" on '
+                 'the {page} page switches it on.').format(  # the row's name is what stands before its colon
+                     row=_(*dict(tweak[:2] for tweak in L.TWEAKS)['rebirth']).replace('：', ':').split(':')[0].strip(),
+                     page=_(*dict(L.NAV_SIMPLE)['gameplay'])),
+        'New row "Monitor" in the in-game menu (Insert) when you have more than one screen.',
+     ])])
 
 
 

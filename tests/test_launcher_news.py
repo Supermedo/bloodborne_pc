@@ -43,6 +43,23 @@ class NewsTests(unittest.TestCase):
                 self.assertTrue(lines[0]().endswith(' choose {} under {} on the {} page ({}).'.format(*names)),
                                 lines[0]())
 
+    def test_1_9_12_names_its_two_rows_and_keeps_the_box(self):
+        """The rows for VRR and Rebirth by their names in the player's language, and the box on the two PLAY buttons for
+        everyone who comes from a version before them."""
+        notice, sections = bbport_news.notes('1.9.12')
+        self.assertIs(notice, bbport_news.notes('1.9.10')[0])
+        before = inspect.getsource(L.Launcher.build_graphics).split("self.choice(f, 'vrr'")[0]
+        vrr = ast.literal_eval(before.rsplit('self.row(f, _', 1)[1].strip().rstrip(','))
+        rebirth = next(texts for key, texts, _on in L.TWEAKS if key == 'rebirth')
+        lines = [item for _title, items in sections for item in items if callable(item)]
+        self.assertEqual(len(lines), 2)
+        for lang, _names in bbport_lang.LANGUAGE_NAMES:
+            with self.subTest(lang=lang), mock.patch.object(L, 'LANG', lang or 'en'):
+                self.assertTrue(lines[0]().startswith(f'With "{L._(*vrr)}" on, '), lines[0]())
+                row, page = re.search(r'\. "([^"]+)" on the (.+) page switches it on\.$', lines[1]()).groups()
+                self.assertRegex(L._(*rebirth), '^' + re.escape(row) + r'\s*[:：]')
+                self.assertEqual(page, L._(*dict(L.NAV_SIMPLE)['gameplay']))
+
     def test_shown_once_per_version(self):
         for seen, opened in (('1.9.4', 1), ('1.9.5 beta 9', 1), ('', 1), (L.VERSION_TEXT, 0)):
             app = FakeApp(seen)
