@@ -59,7 +59,7 @@ class StorageGuard(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('motion_ui_texts', ROOT / 'tools/motion_ui_texts.py')
         generator = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(generator)
-        self.assertEqual(len(catalog.TEXTS), 13)
+        self.assertEqual(len(catalog.TEXTS), 14)
         self.assertTrue(all(row.keys() == catalog.KEYS.keys() and all(row.values())
                             for row in catalog.TEXTS.values()))
         self.assertEqual((ROOT / 'gpu/shim/bbport_motion_ui.h').read_text(encoding='utf-8'),

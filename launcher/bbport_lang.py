@@ -1222,13 +1222,13 @@ TRANSLATIONS = {
 }
 
 LANGUAGE_NAMES = [('', ('System', 'Как в системе')), ('en', ('English',)), ('ru', ('Русский',)),
-                  ('ar', ('العربية',)), ('es', ('Español',)), ('pt', ('Português (Brasil)',)),
-                  ('fr', ('Français',)), ('de', ('Deutsch',)), ('it', ('Italiano',)),
-                  ('pl', ('Polski',)), ('tr', ('Türkçe',)), ('zh', ('简体中文',)), ('ja', ('日本語',)),
-                  ('ko', ('한국어',))]
+                  ('uk', ('Українська',)), ('ar', ('العربية',)), ('es', ('Español',)),
+                  ('pt', ('Português (Brasil)',)), ('fr', ('Français',)), ('de', ('Deutsch',)),
+                  ('it', ('Italiano',)), ('pl', ('Polski',)), ('tr', ('Türkçe',)),
+                  ('zh', ('简体中文',)), ('ja', ('日本語',)), ('ko', ('한국어',))]
 # Windows primary language ids (GetUserDefaultUILanguage() & 0x3ff) -> launcher language.
-WINDOWS_LANGUAGES = {0x19: 'ru', 0x01: 'ar', 0x0a: 'es', 0x16: 'pt', 0x0c: 'fr', 0x07: 'de', 0x10: 'it',
-                     0x15: 'pl', 0x1f: 'tr', 0x04: 'zh', 0x11: 'ja', 0x12: 'ko'}
+WINDOWS_LANGUAGES = {0x19: 'ru', 0x22: 'uk', 0x01: 'ar', 0x0a: 'es', 0x16: 'pt', 0x0c: 'fr', 0x07: 'de',
+                     0x10: 'it', 0x15: 'pl', 0x1f: 'tr', 0x04: 'zh', 0x11: 'ja', 0x12: 'ko'}
 
 from bbport_lang_more import MORE, MORE_KEYS  # noqa: E402 (texts added later, Russian included)
 from bbport_lang_fsr411 import TRANSLATIONS as FSR411_TRANSLATIONS  # noqa: E402
@@ -1250,6 +1250,7 @@ from bbport_lang_exit import TRANSLATIONS as EXIT_TRANSLATIONS  # noqa: E402
 from bbport_lang_window import TRANSLATIONS as WINDOW_TRANSLATIONS  # noqa: E402
 from bbport_lang_relay import TRANSLATIONS as RELAY_TRANSLATIONS  # noqa: E402
 from bbport_lang_lod import TRANSLATIONS as LOD_TRANSLATIONS  # noqa: E402
+from bbport_lang_uk import TRANSLATIONS as UK_TRANSLATIONS  # noqa: E402
 
 EXTRA_TRANSLATIONS = {
     'zh': {
@@ -1301,4 +1302,6 @@ def table(language):
         _tables[language].update(WINDOW_TRANSLATIONS.get(language, {}))
         _tables[language].update(RELAY_TRANSLATIONS.get(language, {}))
         _tables[language].update(LOD_TRANSLATIONS.get(language, {}))
+        if language == 'uk':
+            _tables[language].update(UK_TRANSLATIONS)
     return _tables[language]

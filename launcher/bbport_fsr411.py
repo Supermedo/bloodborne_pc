@@ -257,6 +257,13 @@ TEXTS = {
         'GPU/드라이버 요구 사항 누락: {}', 'AMD 런타임을 불러올 수 없습니다: {}',
         '이 GPU/드라이버에서 AMD FSR 4.1.1을 사용할 수 없습니다: {}',
         '공급자 비활성화: {}', '다시 확인'),
+    'uk': ('Доступно для цієї відеокарти й драйвера.', 'Перевірка підтримки GPU та драйвера…',
+        'Не вдалося перевірити підтримку. Перевірте ще раз або оновіть драйвер.',
+        'Завантажте fsr4vk у розділі «Графіка». Відсутні або змінені файли: {}',
+        'Перевстановіть пакет Windows. Відсутній файл: {}',
+        'Не виконано вимогу GPU/драйвера: {}', 'Не вдалося завантажити бібліотеку AMD: {}',
+        'AMD FSR 4.1.1 недоступний для цієї відеокарти й драйвера: {}',
+        'Постачальника вимкнено: {}', 'Перевірити ще раз'),
 }
 DOWNLOAD_TEXTS = {
     'en': DOWNLOAD_HINT,
@@ -272,6 +279,7 @@ DOWNLOAD_TEXTS = {
     'zh': '需要下载 fsr4vk。',
     'ja': 'fsr4vk のダウンロードが必要です。',
     'ko': 'fsr4vk 다운로드 필요.',
+    'uk': 'Потрібно завантажити fsr4vk.',
 }
 VULKAN_DOWNLOAD_TEXTS = {
     'en': VULKAN_DOWNLOAD_LABEL,
@@ -287,6 +295,7 @@ VULKAN_DOWNLOAD_TEXTS = {
     'zh': 'Vulkan（fsr4vk – 需要下载）',
     'ja': 'Vulkan（fsr4vk – ダウンロードが必要）',
     'ko': 'Vulkan (fsr4vk – 다운로드 필요)',
+    'uk': 'Vulkan (fsr4vk – потрібне завантаження)',
 }
 DOWNLOAD_QUESTIONS = {
     'en': DOWNLOAD_QUESTION,
@@ -302,6 +311,7 @@ DOWNLOAD_QUESTIONS = {
     'zh': '现在下载 FSR 4.1.1 的 Vulkan 文件？',
     'ja': 'FSR 4.1.1 用の Vulkan ファイルを今すぐダウンロードしますか？',
     'ko': '지금 FSR 4.1.1용 Vulkan 파일을 다운로드할까요?',
+    'uk': 'Завантажити файли Vulkan для FSR 4.1.1 зараз?',
 }
 KEYS += (DOWNLOAD_HINT, VULKAN_DOWNLOAD_LABEL, DOWNLOAD_QUESTION)
 TEXTS = {lang: texts + (DOWNLOAD_TEXTS[lang], VULKAN_DOWNLOAD_TEXTS[lang], DOWNLOAD_QUESTIONS[lang])

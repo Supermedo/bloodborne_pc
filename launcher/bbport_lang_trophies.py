@@ -2,7 +2,7 @@
 """PSN official trophy names and descriptions for Bloodborne (NPWR05818_00).
 
 Localizes all 40 trophies (34 base game + 6 The Old Hunters DLC) across all
-supported launcher languages (zh, ru, ja, ko, de, fr, es, it, pt, pl, tr).
+supported launcher languages (zh, ru, uk, ja, ko, de, fr, es, it, pt, pl, tr).
 """
 
 TRANSLATIONS = {
@@ -949,5 +949,118 @@ TRANSLATIONS = {
         'Defeat the failed attempts to become Great Ones.': '击败没能成为大神的人。',
         'Laurence, the First Vicar': '劳伦斯，第一个代理人',
         'Defeat the beast that was once Laurence, the First Vicar.': '打败曾经是劳伦斯的野兽，第一个代理人。',
+    },
+    'uk': {
+        'Achievements': 'Досягнення',
+        'Trophies the game unlocks while you play; updated live, kept with your saves.':
+            'Трофеї, які гра відкриває під час проходження; оновлюються наживо й зберігаються разом зі збереженнями.',
+        '{} of {} trophies earned': 'Отримано {} із {} трофеїв',
+        'All': 'Усі',
+        'Earned': 'Отримано',
+        'Locked': 'Не отримано',
+        'Platinum': 'Платиновий',
+        'Gold': 'Золотий',
+        'Silver': 'Срібний',
+        'Bronze': 'Бронзовий',
+        'No trophies yet. They appear here as soon as the game unlocks them.':
+            'Трофеїв ще немає. Вони з’являться тут, щойно гра їх відкриє.',
+        'Every trophy is earned. Hail, good hunter.': 'Усі трофеї отримано. Слава тобі, добрий мисливцю.',
+        "You've earned a trophy.": 'Ви отримали трофей.',
+        'Trophy {}': 'Трофей {}',
+        'Bloodborne': 'Bloodborne',
+        'The Old Hunters': 'The Old Hunters',
+        'All trophies acquired. Hats off!': 'Усі трофеї отримано. Знімаємо капелюха!',
+        'Yharnam Sunrise': 'Світанок у Ярнамі',
+        'You lived through the hunt, and saw another day.': 'Ви пережили полювання й зустріли новий день.',
+        'Honoring Wishes': 'Виконання бажань',
+        "Captivated by the moon presence, you pledge to watch over the hunter's dream.":
+            'Зачаровані присутністю місяця, ви даєте\nобітницю стерегти сон мисливця.',
+        "Childhood's Beginning": 'Початок дитинства',
+        'You became an infant Great One, lifting humanity into its next childhood.':
+            'Ви стали немовлям Великим,\nпіднісши людство до нового дитинства.',
+        'Yharnam, Pthumerian Queen': 'Ярнам, птумерійська королева',
+        'Defeat Yharnam, Blood Queen of the Old Labyrinth.': 'Здолайте Ярнам, криваву королеву Старого Лабіринту.',
+        "Hunter's Essence": 'Сутність мисливця',
+        'Acquire all hunter weapons.': 'Здобудьте всю зброю мисливців.',
+        "Hunter's Craft": 'Ремесло мисливця',
+        'Acquire all special hunter tools.': 'Здобудьте всі особливі знаряддя мисливця.',
+        'Weapon Master': 'Майстер зброї',
+        'Acquire a weapon of the highest level.': 'Здобудьте зброю найвищого рівня.',
+        'Blood Gem Master': 'Майстер кривавих самоцвітів',
+        'Acquire an extremely precious blood gem.': 'Здобудьте надзвичайно цінний кривавий самоцвіт.',
+        'Rune Master': 'Майстер рун',
+        'Acquire an extremely precious Caryll Rune.': 'Здобудьте надзвичайно цінну руну Керілла.',
+        'Cainhurst': 'Кейнхерст',
+        'Gain entry to Cainhurst, the lost and ruined castle.': 'Дістаньтеся Кейнхерста, загубленого й зруйнованого замку.',
+        'The Choir': 'Хор',
+        'Gain entry to the realm of the Choir, the high stratum of the Healing Church.':
+            'Дістаньтеся володінь Хору,\nвищого прошарку Церкви Зцілення.',
+        'The Source of the Dream': 'Джерело сну',
+        "Discover the abandoned old workshop, the source of the hunter's dream.":
+            'Відшукайте покинуту стару майстерню,\nджерело сну мисливця.',
+        'Nightmare Lecture Building': 'Лекторій кошмару',
+        'Gain entry into the Byrgenwerth lecture building, that drifts within the realm of nightmare.':
+            'Дістаньтеся лекторію Бірґенверта,\nщо дрейфує у світі кошмару.',
+        'Father Gascoigne': 'Отець Гаскойн',
+        'Defeat the beast that once was Father Gascoigne.': 'Здолайте чудовисько, яке колись було отцем Гаскойном.',
+        'Vicar Amelia': 'Вікарій Амелія',
+        'Defeat the beast that once was Vicar Amelia.': 'Здолайте чудовисько, яке колись було вікарієм Амелією.',
+        'Shadow of Yharnam': 'Тінь Ярнама',
+        'Defeat the Shadow of Yharnam.': 'Здолайте Тінь Ярнама.',
+        'Rom, the Vacuous Spider': 'Ром, Порожній Павук',
+        'Defeat Great One: Rom, the Vacuous Spider.': 'Здолайте Великого: Ром, Порожній Павук.',
+        'The One Reborn': 'Відроджений',
+        'Defeat the One Reborn.': 'Здолайте Відродженого.',
+        'Micolash, Host of the Nightmare': 'Міколаш, господар кошмару',
+        'Defeat Micolash, Host of the Nightmare.': 'Здолайте Міколаша, господаря кошмару.',
+        "Mergo's Wet Nurse": 'Годувальниця Мерґо',
+        "Defeat Great One: Mergo's Wet Nurse.": 'Здолайте Великого: Годувальниця Мерґо.',
+        'Cleric Beast': 'Церковне чудовисько',
+        'Defeat Cleric Beast.': 'Здолайте Церковне чудовисько.',
+        'Blood-starved Beast': 'Знекровлене чудовисько',
+        'Defeat Blood-starved Beast.': 'Здолайте Знекровлене чудовисько.',
+        'The Witch of Hemwick': 'Відьма Хемвіка',
+        'Defeat the Witch of Hemwick.': 'Здолайте Відьму Хемвіка.',
+        'Darkbeast Paarl': 'Темне чудовисько Паарл',
+        'Defeat Darkbeast Paarl.': 'Здолайте Темне чудовисько Паарла.',
+        'Amygdala': 'Аміґдала',
+        'Defeat Great One: Amygdala.': 'Здолайте Великого: Аміґдала.',
+        'Martyr Logarius': 'Мученик Лоґаріус',
+        'Defeat Martyr Logarius.': 'Здолайте Мученика Лоґаріуса.',
+        'Celestial Emissary': 'Небесний посланець',
+        'Defeat Great One: Celestial Emissary.': 'Здолайте Великого: Небесний посланець.',
+        'Ebrietas, Daughter of the Cosmos': 'Ебріетас, донька космосу',
+        'Defeat Great One: Ebrietas, Daughter of the Cosmos.': 'Здолайте Великого: Ебріетас, донька космосу.',
+        'Blood Gem Contact': 'Зв’язок кривавого самоцвіту',
+        'Acquire a blood gem that imbues hunter weapons with special strength.':
+            'Здобудьте кривавий самоцвіт, що наділяє зброю мисливців\nособливою силою.',
+        'Rune Contact': 'Зв’язок руни',
+        'Acquire a Caryll Rune that endows hunters with special strength.':
+            'Здобудьте руну Керілла, що наділяє мисливців особливою силою.',
+        'Chalice of Pthumeru': 'Чаша Птумеру',
+        'Acquire the Chalice of Pthumeru that seals the catacombs that form a web deep below Yharnam.':
+            'Здобудьте Чашу Птумеру, яка запечатує катакомби,\nщо утворюють мережу глибоко під Ярнамом.',
+        'Chalice of Ailing Loran': 'Чаша Хворого Лорана',
+        'Acquire the Chalice of Ailing Loran that seals the tragic land lost to the sands.':
+            'Здобудьте Чашу Хворого Лорана, яка запечатує\nтрагічну землю, загублену в пісках.',
+        'Chalice of Isz': 'Чаша Ісза',
+        'Acquire the Great Chalice of Isz that seals the home of the cosmic kin.':
+            'Здобудьте Велику чашу Ісза, яка запечатує\nоселю космічного роду.',
+        "Old Hunter's Essence": 'Сутність старого мисливця',
+        'Acquire all old hunter weapons.': 'Здобудьте всю зброю старих мисливців.',
+        'Orphan of Kos': 'Сирота Коса',
+        'Defeat Great One: Orphan of Kos.': 'Здолайте Великого: Сирота Коса.',
+        'Ludwig, the Holy Blade': 'Людвіґ, Священний Клинок',
+        'Defeat the beast that was once Ludwig, the Holy Blade.':
+            'Здолайте чудовисько, яке колись було Людвіґом,\nСвященним Клинком.',
+        'Lady Maria of the Astral Clocktower': 'Леді Марія з Астральної годинникової вежі',
+        'Defeat Lady Maria of the Astral Clocktower.':
+            'Здолайте Леді Марію з Астральної годинникової вежі.',
+        'Living Failures': 'Живі невдачі',
+        'Defeat the failed attempts to become Great Ones.':
+            'Здолайте невдалі спроби стати Великими.',
+        'Laurence, the First Vicar': 'Лоренс, Перший Вікарій',
+        'Defeat the beast that was once Laurence, the First Vicar.':
+            'Здолайте чудовисько, яке колись було Лоренсом,\nПершим Вікарієм.',
     },
 }
